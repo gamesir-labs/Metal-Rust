@@ -1276,12 +1276,16 @@ impl metal4::RenderPassDescriptor {
                 "MTL4RenderPassDescriptor color attachments are unavailable",
             ));
         }
+        // SAFETY: the selector is checked and the SDK declares this property
+        // as an Objective-C object, retained here for the following access.
         let attachments: Retained<AnyObject> = unsafe { msg_send![descriptor, colorAttachments] };
         if !attachments.responds_to(sel!(objectAtIndexedSubscript:)) {
             return Err(Error::unsupported(
                 "MTL4RenderPassDescriptor color attachment indexing is unavailable",
             ));
         }
+        // SAFETY: the selector is checked, and validation above limits index
+        // to Metal's supported color-attachment range.
         let attachment: Retained<AnyObject> =
             unsafe { msg_send![&*attachments, objectAtIndexedSubscript: index] };
         for (selector, operation) in [

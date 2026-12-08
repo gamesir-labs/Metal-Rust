@@ -356,7 +356,9 @@ fn mtl4fx_frame_interpolator_inherited_properties_are_runtime_gated() {
         return;
     }
     descriptor.set_input_width(960).expect("valid input width");
-    descriptor.set_input_height(540).expect("valid input height");
+    descriptor
+        .set_input_height(540)
+        .expect("valid input height");
     descriptor
         .set_output_width(1920)
         .expect("valid output width");
