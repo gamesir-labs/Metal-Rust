@@ -141,14 +141,22 @@ impl Device {
         }
     }
 
-    /// Returns the underlying retained Metal device protocol object.
+    /// Returns a borrowed reference to the underlying Metal device protocol object.
     ///
-    /// This is an audited interoperability escape hatch for `wgpu-hal`.
-    /// Callers must not call unsafe Objective-C ownership operations on the
-    /// returned reference.
+    /// This escape hatch is for audited low-level interoperation such as
+    /// `wgpu-hal::metal::Device::device_from_raw`. It is not part of the safe
+    /// `metal-rust` facade.
     #[doc(hidden)]
-    pub fn as_mtl_device(&self) -> &ProtocolObject<dyn MTLDevice> {
-        &*self.inner
+    #[must_use]
+    ///
+    /// # Safety
+    ///
+    /// The caller must preserve this wrapper's thread-bound contract when
+    /// using or retaining the Objective-C object. Any HAL device imported from
+    /// it, and every queue or resource used with that HAL device, must belong
+    /// to this same native `MTLDevice`.
+    pub unsafe fn as_mtl_device(&self) -> &ProtocolObject<dyn MTLDevice> {
+        &self.inner
     }
 
     pub(crate) fn from_any_object(inner: Retained<AnyObject>) -> Result<Self, Error> {

@@ -10,15 +10,15 @@
 //! converting generated Objective-C bindings into the narrow safe interface
 //! consumed by the public crate. No raw Objective-C binding is re-exported.
 //!
-//! The implementation package does not offer an alternate unsynchronized
-//! resource-readback path:
+//! CPU-visible buffer readback copies a checked byte range. The caller must
+//! synchronize producer GPU work before invoking it:
 //!
-//! ```compile_fail
+//! ```no_run
 //! let device = metal_rust_ffi::Device::system_default().unwrap();
 //! let buffer = device
 //!     .new_buffer(16, metal_rust_ffi::ResourceOptions::SHARED)
 //!     .unwrap();
-//! let _bytes = buffer.read(0, 16);
+//! let _bytes = buffer.read(0, 16).unwrap();
 //! ```
 //!
 //! ```compile_fail
@@ -43,6 +43,26 @@
 //! let device = metal_rust_ffi::Device::system_default().unwrap();
 //! let heap = device.new_timestamp_counter_heap(1).unwrap();
 //! let _timestamps = heap.resolve(0..1);
+//! ```
+//!
+//! Native object accessors require an explicit unsafe block:
+//!
+//! ```compile_fail
+//! fn raw_device(device: &metal_rust_ffi::Device) {
+//!     let _ = device.as_mtl_device();
+//! }
+//! ```
+//!
+//! ```compile_fail
+//! fn raw_texture(texture: &metal_rust_ffi::Texture) {
+//!     let _ = texture.as_mtl_texture();
+//! }
+//! ```
+//!
+//! ```compile_fail
+//! fn raw_drawable(drawable: &metal_rust_ffi::Drawable) {
+//!     let _ = drawable.as_cametal_drawable();
+//! }
 //! ```
 
 use std::marker::PhantomData;

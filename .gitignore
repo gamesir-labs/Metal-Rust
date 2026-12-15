@@ -1,4 +1,5 @@
 /target/
+tools/hal-interop-smoke/target/
 *.gputrace
 .DS_Store
 __pycache__/

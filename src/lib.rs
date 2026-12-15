@@ -17,6 +17,26 @@
 //! let _implementation_object = device.inner;
 //! ```
 //!
+//! Native Metal objects are intentionally unavailable through the safe facade:
+//!
+//! ```compile_fail
+//! fn raw_device(device: &metal_rust::Device) {
+//!     let _ = device.as_mtl_device();
+//! }
+//! ```
+//!
+//! ```compile_fail
+//! fn raw_texture(texture: &metal_rust::Texture) {
+//!     let _ = texture.as_mtl_texture();
+//! }
+//! ```
+//!
+//! ```compile_fail
+//! fn raw_drawable(drawable: &metal_rust::Drawable) {
+//!     let _ = drawable.as_cametal_drawable();
+//! }
+//! ```
+//!
 //! Buffer readback is available for CPU-visible shared buffers and remains
 //! range-checked. Callers are responsible for synchronizing the relevant
 //! producer work before reading resource contents.

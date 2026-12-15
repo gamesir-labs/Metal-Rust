@@ -243,12 +243,28 @@ impl Drawable {
         }
     }
 
-    /// Returns the underlying retained Core Animation Metal drawable.
+    /// Returns a borrowed reference to the underlying Core Animation Metal drawable.
     ///
-    /// This is an audited interoperability escape hatch for `wgpu-hal`.
+    /// This escape hatch exposes the Objective-C presentation methods and is
+    /// not exposed by the safe `metal-rust` facade. `wgpu-hal 29` does not
+    /// provide a public constructor for importing a drawable as its
+    /// `SurfaceTexture`; use `texture()` only when importing the texture is
+    /// sufficient and keep frame presentation under the drawable owner.
     #[doc(hidden)]
-    pub fn as_cametal_drawable(&self) -> &ProtocolObject<dyn CAMetalDrawable> {
-        &*self.inner
+    #[must_use]
+    ///
+    /// # Safety
+    ///
+    /// The caller must keep the drawable within the lifetime of the frame
+    /// acquired from its layer, preserve the wrapper's thread-bound contract,
+    /// and ensure presentation occurs through one coordinated owner at most
+    /// once. Coordinate direct `present()` calls with any command buffer that
+    /// schedules presentation; do not schedule a second or late presentation
+    /// after the drawable has already been presented or released. Any HAL work
+    /// using `texture()` must complete before the drawable is presented or
+    /// returned to the layer.
+    pub unsafe fn as_cametal_drawable(&self) -> &ProtocolObject<dyn CAMetalDrawable> {
+        &self.inner
     }
 
     /// Returns the texture backing this drawable.
