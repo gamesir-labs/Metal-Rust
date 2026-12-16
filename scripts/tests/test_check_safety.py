@@ -82,6 +82,69 @@ class SafetyCheckerTests(unittest.TestCase):
             findings = CHECKER.run_audit(root)
             self.assertTrue(any(item.category == "ffi-public-unsafe" for item in findings))
 
+    def test_only_three_exact_reviewed_native_accessors_are_allowlisted(self) -> None:
+        with self.workspace() as temporary:
+            root = Path(temporary)
+            ffi = root / "crates" / "metal-rust-ffi" / "src"
+            metal = ffi / "Metal"
+            quartz = ffi / "QuartzCore"
+            metal.mkdir()
+            quartz.mkdir()
+            (ffi / "lib.rs").write_text(
+                "mod metal;\n"
+                "mod quartz_core;\n"
+                "pub use metal::{Device, Texture};\n"
+                "pub use quartz_core::Drawable;\n"
+            )
+            (metal / "MTLDevice.rs").write_text(
+                "pub struct Device;\n"
+                "impl Device {\n"
+                "    /// # Safety\n"
+                "    /// Caller keeps the HAL device on this native device.\n"
+                "    pub unsafe fn as_mtl_device(&self) -> &ProtocolObject<dyn MTLDevice> {\n"
+                "        loop {}\n"
+                "    }\n"
+                "}\n"
+            )
+            (metal / "MTLTexture.rs").write_text(
+                "pub struct Texture;\n"
+                "impl Texture {\n"
+                "    /// # Safety\n"
+                "    /// Caller validates texture metadata and GPU synchronization.\n"
+                "    pub unsafe fn as_mtl_texture(&self) -> &ProtocolObject<dyn MTLTexture> {\n"
+                "        loop {}\n"
+                "    }\n"
+                "}\n"
+            )
+            (quartz / "CAMetalLayer.rs").write_text(
+                "pub struct Drawable;\n"
+                "impl Drawable {\n"
+                "    /// # Safety\n"
+                "    /// Caller preserves the current frame's presentation lifetime.\n"
+                "    pub unsafe fn as_cametal_drawable(&self) -> &ProtocolObject<dyn CAMetalDrawable> {\n"
+                "        loop {}\n"
+                "    }\n"
+                "}\n"
+            )
+            self.assertEqual(CHECKER.run_audit(root), [])
+
+            device_path = metal / "MTLDevice.rs"
+            device_source = device_path.read_text()
+            device_path.write_text(device_source.replace("/// # Safety\n", "/// Contract\n"))
+            findings = CHECKER.run_audit(root)
+            self.assertTrue(any(item.category == "ffi-audited-method" for item in findings))
+            device_path.write_text(device_source)
+
+            texture_path = metal / "MTLTexture.rs"
+            texture_path.write_text(
+                texture_path.read_text().replace(
+                    "&ProtocolObject<dyn MTLTexture>", "*const MTLTexture"
+                )
+            )
+            findings = CHECKER.run_audit(root)
+            self.assertTrue(any(item.category == "ffi-audited-method" for item in findings))
+            self.assertTrue(any(item.category == "ffi-signature" for item in findings))
+
     def test_root_unsafe_trait_and_unsafe_extern_are_rejected(self) -> None:
         with self.workspace() as temporary:
             root = Path(temporary)

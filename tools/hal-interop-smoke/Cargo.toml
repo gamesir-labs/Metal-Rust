@@ -1,0 +1,22 @@
+[package]
+name = "metal-rust-hal-interop-smoke"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "2"
+
+[dependencies]
+metal-rust = { path = "../.." }
+metal-rust-ffi = { path = "../../crates/metal-rust-ffi" }
+objc2 = "=0.6.4"
+objc2-metal = "=0.3.2"
+objc2-quartz-core = { version = "=0.3.2", default-features = false, features = [
+  "CAMetalLayer",
+  "objc2-core-foundation",
+  "objc2-metal",
+] }
+static_assertions = "1.1.0"
+wgpu-hal = { version = "=29.0.0", default-features = false, features = ["metal"] }
+wgpu-types = "=29.0.0"

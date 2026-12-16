@@ -90,6 +90,24 @@ GENERATED_PUBLIC_MODULE = re.compile(r"^generated(?:_[A-Za-z0-9_]+)?$")
 # automatically derived traits; that is handled by --send-sync-policy.
 SEND_SYNC_IMPL_ALLOWLIST: dict[tuple[str, str], tuple[str, str]] = {}
 
+# The only public FFI escape hatches allowed to return objc2 protocol objects.
+# Keep each entry tied to an exact source path, Rust signature, and `# Safety`
+# contract. The safe facade must never re-export these methods.
+AUDITED_FFI_UNSAFE_METHODS: dict[tuple[str, str], tuple[str, str]] = {
+    ("Device", "as_mtl_device"): (
+        "Metal/MTLDevice.rs",
+        "pubunsafefnas_mtl_device(&self)->&ProtocolObject<dynMTLDevice>{",
+    ),
+    ("Texture", "as_mtl_texture"): (
+        "Metal/MTLTexture.rs",
+        "pubunsafefnas_mtl_texture(&self)->&ProtocolObject<dynMTLTexture>{",
+    ),
+    ("Drawable", "as_cametal_drawable"): (
+        "QuartzCore/CAMetalLayer.rs",
+        "pubunsafefnas_cametal_drawable(&self)->&ProtocolObject<dynCAMetalDrawable>{",
+    ),
+}
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -333,6 +351,7 @@ def audit_ffi_public_boundary(ffi_root: Path) -> list[Finding]:
     lib_text = lib_path.read_text(encoding="utf-8")
     exported_names, exported_modules = exported_ffi_items(lib_text)
     marker_policy_used = False
+    audited_methods_seen: set[tuple[str, str]] = set()
 
     for module in sorted(exported_modules):
         if GENERATED_PUBLIC_MODULE.fullmatch(module):
@@ -459,6 +478,44 @@ def audit_ffi_public_boundary(ffi_root: Path) -> list[Finding]:
                 method_name = match.group(1)
                 absolute = body_offset + match.start()
                 reason = forbidden_signature_reason(signature)
+                method_key = (impl_name, method_name)
+                audited_contract = AUDITED_FFI_UNSAFE_METHODS.get(method_key)
+                if audited_contract is not None:
+                    expected_path, expected_signature = audited_contract
+                    actual_path = str(path.relative_to(ffi_root))
+                    compact_signature = re.sub(r"\s+", "", signature)
+                    source_lines = text.splitlines()
+                    # `absolute` indexes the comment-stripped source. Use its
+                    # line count because stripping comments changes character
+                    # offsets while preserving newlines.
+                    method_line = line_number(code, absolute)
+                    safety_lines: list[str] = []
+                    for source_line in reversed(
+                        source_lines[max(0, method_line - 22) : method_line - 1]
+                    ):
+                        stripped = source_line.strip()
+                        if not stripped or stripped.startswith("///") or stripped.startswith("#["):
+                            safety_lines.append(source_line)
+                        else:
+                            break
+                    safety_context = "\n".join(reversed(safety_lines))
+                    exact_contract = (
+                        actual_path == expected_path
+                        and compact_signature == expected_signature
+                        and re.search(r"^\s*///\s*# Safety\s*$", safety_context, re.MULTILINE)
+                        is not None
+                    )
+                    if exact_contract:
+                        audited_methods_seen.add(method_key)
+                        continue
+                    findings.append(
+                        Finding(
+                            "ffi-audited-method",
+                            path,
+                            line_number(code, absolute),
+                            f"{impl_name}::{method_name} differs from its reviewed path, signature, or # Safety contract",
+                        )
+                    )
                 if reason:
                     findings.append(
                         Finding(
@@ -522,10 +579,20 @@ def audit_ffi_public_boundary(ffi_root: Path) -> list[Finding]:
                     Finding(
                         "ffi-public-unsafe",
                         path,
-                        line_number(text, absolute),
+                        line_number(code, absolute),
                         f"exported `{member_name}` is declared in an unsafe extern block",
                     )
                 )
+    for method_key in AUDITED_FFI_UNSAFE_METHODS:
+        if method_key[0] in exported_names and method_key not in audited_methods_seen:
+            findings.append(
+                Finding(
+                    "ffi-audited-method",
+                    lib_path,
+                    1,
+                    f"exported `{method_key[0]}` is missing reviewed unsafe accessor `{method_key[1]}`",
+                )
+            )
     if marker_policy_used and not THREAD_BOUND_DEFINITION.search(
         code_without_line_comments(lib_text)
     ):

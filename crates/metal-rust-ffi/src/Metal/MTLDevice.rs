@@ -141,6 +141,24 @@ impl Device {
         }
     }
 
+    /// Returns a borrowed reference to the underlying Metal device protocol object.
+    ///
+    /// This escape hatch is for audited low-level interoperation such as
+    /// `wgpu-hal::metal::Device::device_from_raw`. It is not part of the safe
+    /// `metal-rust` facade.
+    #[doc(hidden)]
+    #[must_use]
+    ///
+    /// # Safety
+    ///
+    /// The caller must preserve this wrapper's thread-bound contract when
+    /// using or retaining the Objective-C object. Any HAL device imported from
+    /// it, and every queue or resource used with that HAL device, must belong
+    /// to this same native `MTLDevice`.
+    pub unsafe fn as_mtl_device(&self) -> &ProtocolObject<dyn MTLDevice> {
+        &self.inner
+    }
+
     pub(crate) fn from_any_object(inner: Retained<AnyObject>) -> Result<Self, Error> {
         // SAFETY: generated callers use this only for selectors declared to
         // return an object conforming to MTLDevice.

@@ -1413,21 +1413,6 @@ fn validate_mtl4_color_attachment(index: usize, clear_color: ClearColor) -> Resu
     Ok(())
 }
 
-#[cfg(test)]
-mod mtl4_color_attachment_tests {
-    use super::*;
-
-    #[test]
-    fn validates_attachment_index_and_clear_color() {
-        let color = ClearColor::new(0.0, 0.0, 0.0, 1.0);
-        assert!(validate_mtl4_color_attachment(7, color).is_ok());
-        assert!(validate_mtl4_color_attachment(8, color).is_err());
-        assert!(
-            validate_mtl4_color_attachment(0, ClearColor::new(f64::NAN, 0.0, 0.0, 1.0)).is_err()
-        );
-    }
-}
-
 impl metal4::PipelineDataSetSerializer {
     fn as_serializer(&self) -> &ProtocolObject<dyn MTL4PipelineDataSetSerializer> {
         // SAFETY: this wrapper is constructed only from selectors declared to
@@ -1528,5 +1513,20 @@ impl metal4::CompilerTask {
             let _: () = msg_send![self.as_inner(), waitUntilCompleted];
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod mtl4_color_attachment_tests {
+    use super::*;
+
+    #[test]
+    fn validates_attachment_index_and_clear_color() {
+        let color = ClearColor::new(0.0, 0.0, 0.0, 1.0);
+        assert!(validate_mtl4_color_attachment(7, color).is_ok());
+        assert!(validate_mtl4_color_attachment(8, color).is_err());
+        assert!(
+            validate_mtl4_color_attachment(0, ClearColor::new(f64::NAN, 0.0, 0.0, 1.0)).is_err()
+        );
     }
 }

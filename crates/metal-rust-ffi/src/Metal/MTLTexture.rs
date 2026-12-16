@@ -393,6 +393,28 @@ impl Texture {
         }
     }
 
+    /// Returns a borrowed reference to the underlying Metal texture protocol object.
+    ///
+    /// This escape hatch is for audited low-level interoperability with APIs
+    /// such as `wgpu-hal::metal::Device::texture_from_raw`. It is not exposed
+    /// by the safe `metal-rust` facade.
+    #[doc(hidden)]
+    #[must_use]
+    ///
+    /// # Safety
+    ///
+    /// When importing this object, the caller must match the native pixel
+    /// format, texture type, dimensions, array-layer count, mip count and
+    /// allocation capabilities to the HAL descriptor, and use a HAL device
+    /// created from the same native `MTLDevice`. Initialize the contents
+    /// before reads and synchronize all external GPU writes before HAL access;
+    /// do not reuse the texture until HAL work that reads or writes it has
+    /// completed. Direct HAL use must also pair raw-texture registration and
+    /// destruction so its resource accounting stays balanced.
+    pub unsafe fn as_mtl_texture(&self) -> &ProtocolObject<dyn MTLTexture> {
+        &self.inner
+    }
+
     pub(crate) fn from_any_object(inner: Retained<AnyObject>) -> Result<Self, Error> {
         // SAFETY: callers use this only for Objective-C selectors whose SDK
         // declaration returns an object conforming to MTLTexture.
