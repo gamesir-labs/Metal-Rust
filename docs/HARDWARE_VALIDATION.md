@@ -26,12 +26,15 @@ graphical session. The non-window drawable smoke test verifies GPU completion
 and the presentation call, not on-screen presentation. The standalone
 `tools/metal4-window-smoke/NativeReference.swift` is a native AppKit/Metal
 control for diagnosing that distinction. Neither program creates a GPU trace.
-On the current Apple M6/macOS 27.2.1 session, the screen capture contains the
-expected Metal 4 clear color (12,190 sampled pixels), while all 595 presented
-callbacks report `presentedTime == 0`. A native AppKit/legacy Metal control also
-captured the expected color but reported zero for all 39 callbacks. The image
-evidence confirms visible output; the presented-time behavior remains failed
-and unresolved on this OS/session.
+The window smoke invokes `tools/metal4-window-smoke/CaptureWindow.swift` while
+the window is still open. It finds the system window ID by title and captures
+only that window, avoiding desktop-coordinate and Retina-scale assumptions.
+On the current Apple M6/macOS 27.2.1 session, window 2160 produced a 752x624
+image with 33,857 sampled pixels matching the Metal 4 clear color. All 117
+presented callbacks still report `presentedTime == 0`. A native
+AppKit/legacy Metal control also captured the expected color but reported zero
+for all 39 callbacks. The window image proves the rendered output is visible;
+the timestamp behavior remains failed and unresolved on this OS/session.
 
 MetalFX tests cover spatial and temporal scaling, interpolation and temporal
 denoising with numerical readback. The temporal test changes the input while
