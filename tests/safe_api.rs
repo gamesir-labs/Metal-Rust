@@ -126,12 +126,7 @@ fn generated_descriptor_properties_are_runtime_checked() {
             sampler.set_lod_min_clamp(0.5).unwrap();
             assert_eq!(sampler.lod_min_clamp().unwrap(), 0.5);
         }
-        Err(error)
-            if error.kind() == ErrorKind::Unsupported
-                || error.message().contains("Capture layer is not inserted") =>
-        {
-            skipped(&error)
-        }
+        Err(error) if error.kind() == ErrorKind::Unsupported => skipped(&error),
         Err(error) => panic!("unexpected sampler descriptor error: {error}"),
     }
 
@@ -940,7 +935,7 @@ fn shader_pipeline_and_render_compute_encoders_smoke_when_available() {
 }
 
 #[test]
-fn drawable_and_capture_paths_are_runtime_gated() {
+fn legacy_drawable_path_requires_main_thread() {
     let Some(device) = Device::system_default() else {
         skipped("no default Metal device");
         return;
