@@ -11,6 +11,10 @@ final class Reference: NSObject, NSApplicationDelegate {
     var presentedCount = 0
     var lastPresentedTime: CFTimeInterval = 0
     var drawableID: Int = 0
+    var nonzeroPresentedTimes = 0
+    let useTransactionPresentation = CommandLine.arguments.contains("--transaction")
+    let useDrawablePresentAtTime = CommandLine.arguments.contains("--present-at-time")
+    let oneShot = CommandLine.arguments.contains("--single-frame")
     func applicationDidFinishLaunching(_ notification: Notification) {
         queue = device.makeCommandQueue()!
         window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 128, height: 128), styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -20,6 +24,7 @@ final class Reference: NSObject, NSApplicationDelegate {
         layer = CAMetalLayer()
         layer.device = device
         layer.pixelFormat = .bgra8Unorm
+        layer.presentsWithTransaction = useTransactionPresentation
         view.wantsLayer = true
         layer.frame = view.bounds
         layer.drawableSize = CGSize(width: 128, height: 128)
@@ -28,6 +33,8 @@ final class Reference: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         window.orderFrontRegardless()
+        print("native presentsWithTransaction=\(layer.presentsWithTransaction)")
+        print("native uses MTLDrawable.presentAtTime=\(useDrawablePresentAtTime)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.draw() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { self.finish() }
     }
@@ -43,9 +50,16 @@ final class Reference: NSObject, NSApplicationDelegate {
             self.presentedCount += 1
             self.lastPresentedTime = presented.presentedTime
             self.drawableID = presented.drawableID
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.draw() }
+            if presented.presentedTime > 0 { self.nonzeroPresentedTimes += 1 }
+            if !self.oneShot {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.draw() }
+            }
         }
-        command.present(drawable)
+        if useDrawablePresentAtTime {
+            drawable.present(at: CACurrentMediaTime() + 0.25)
+        } else {
+            command.present(drawable)
+        }
         command.commit()
         count += 1
     }
@@ -55,7 +69,7 @@ final class Reference: NSObject, NSApplicationDelegate {
         task.arguments = ["-x", "/tmp/metal-native-reference.png"]
         try? task.run()
         task.waitUntilExit()
-        print("native frames=\(count) callbacks=\(presentedCount) presentedTime=\(lastPresentedTime) drawableID=\(drawableID) visible=\(window.isVisible) capture=/tmp/metal-native-reference.png")
+        print("native frames=\(count) callbacks=\(presentedCount) nonzeroTimes=\(nonzeroPresentedTimes) presentedTime=\(lastPresentedTime) drawableID=\(drawableID) visible=\(window.isVisible) capture=/tmp/metal-native-reference.png")
         exit(0)
     }
 }

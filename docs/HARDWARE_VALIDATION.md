@@ -36,6 +36,20 @@ AppKit/legacy Metal control also captured the expected color but reported zero
 for all 39 callbacks. The window image proves the rendered output is visible;
 the timestamp behavior remains failed and unresolved on this OS/session.
 
+Additional presentation diagnostics on the same host:
+
+- A Metal-Rust single-frame run produced one callback for drawable ID 0,
+  `presentedTime == 0`, and a window-ID capture with the expected color.
+- Native Metal immediate presentation produced 39 callbacks, all with a zero
+  final timestamp; enabling `presentsWithTransaction` produced 32 callbacks,
+  also with a zero final timestamp.
+- Native Metal single-frame `presentAtTime(CACurrentMediaTime() + 0.25)` produced
+  one callback for drawable ID 0 with a zero timestamp.
+
+These results rule out continuous submission rate and the Rust FFI timestamp
+selector/type as the sole cause. The timestamp remains unresolved at the
+window-server/driver/runtime boundary on this host.
+
 The main-thread window smoke also creates a `CAMetalLayer` with no device,
 checks its initial device state and configures its pixel format before setting
 the rendering device. This covers the main-thread-only layer construction path
