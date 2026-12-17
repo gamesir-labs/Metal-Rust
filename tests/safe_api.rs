@@ -988,13 +988,18 @@ fn capture_session_is_runtime_gated() {
     let destinations = [
         (
             CaptureDestination::CaptureDestinationGPUTraceDocument,
+            "GPUTraceDocument",
             Some(trace.as_path()),
         ),
-        (CaptureDestination::CaptureDestinationDeveloperTools, None),
+        (
+            CaptureDestination::CaptureDestinationDeveloperTools,
+            "DeveloperTools",
+            None,
+        ),
     ];
     let mut outcomes = Vec::new();
     let mut started = false;
-    for (destination, path) in destinations {
+    for (destination, name, path) in destinations {
         let supported = CaptureSession::supports_destination(destination);
         match (
             supported,
@@ -1002,20 +1007,21 @@ fn capture_session_is_runtime_gated() {
         ) {
             (Ok(true), Ok(session)) => {
                 session.finish();
-                outcomes.push(format!("{destination:?}: supported and started"));
+                outcomes.push(format!("{name}: supported and started"));
                 started = true;
                 break;
             }
             (Ok(false), Err(error)) => outcomes.push(format!(
-                "{destination:?}: advertised unsupported; start returned ({error})"
+                "{name}: supportsDestination=false; start returned ({error}; kind={:?}, domain={:?}, code={:?})",
+                error.kind(), error.domain(), error.code()
             )),
             (Ok(true), Err(error)) => panic!(
-                "capture destination {destination:?} advertised support but failed to start: {error}"
+                "capture destination {name} advertised support but failed to start: {error}"
             ),
             (Ok(false), Ok(session)) => {
                 session.finish();
                 outcomes.push(format!(
-                    "{destination:?}: started despite supportsDestination=false"
+                    "{name}: started despite supportsDestination=false"
                 ));
                 started = true;
                 break;
@@ -1023,13 +1029,13 @@ fn capture_session_is_runtime_gated() {
             (Err(error), Ok(session)) => {
                 session.finish();
                 outcomes.push(format!(
-                    "{destination:?}: capability query failed ({error}); capture started"
+                    "{name}: capability query failed ({error}); capture started"
                 ));
                 started = true;
                 break;
             }
             (Err(error), Err(start_error)) => panic!(
-                "capture destination {destination:?} capability query failed ({error}) and start failed ({start_error})"
+                "capture destination {name} capability query failed ({error}) and start failed ({start_error})"
             ),
         }
     }
