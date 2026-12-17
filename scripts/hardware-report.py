@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+PROCESS_TIMEOUT_SECONDS = 60
 
 # Only declarations explicitly exercised by these scenarios are marked. A
 # passing scenario does not prove every input or all devices for that API.
@@ -72,7 +73,8 @@ EXERCISED = {
 def run(*args):
     try:
         return subprocess.run(args, cwd=ROOT, text=True, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, env=os.environ.copy(), timeout=60)
+                              stderr=subprocess.STDOUT, env=os.environ.copy(),
+                              timeout=PROCESS_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired as error:
         output = error.stdout or b''
         if isinstance(output, bytes):
@@ -81,11 +83,15 @@ def run(*args):
 
 
 def main():
+    global PROCESS_TIMEOUT_SECONDS
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--window', action='store_true', help='also verify window pixels and the presented-time callback')
     parser.add_argument('--timeout', type=int, default=60, help='per-process timeout in seconds')
     args = parser.parse_args()
+    if args.timeout <= 0:
+        parser.error('--timeout must be a positive number of seconds')
+    PROCESS_TIMEOUT_SECONDS = args.timeout
     listing = run('cargo', 'test', '--test', 'safe_api', '--', '--list')
     if listing.returncode:
         print(listing.stdout, file=sys.stderr)
@@ -179,7 +185,8 @@ def main():
               'revision': system('git', 'rev-parse', 'HEAD'),
               'working_tree': system('git', 'status', '--short'),
               'os': system('sw_vers'), 'hardware': system('sysctl', '-n', 'machdep.cpu.brand_string'),
-              'metal_validation': os.environ.get('MTL_DEBUG_LAYER', 'unset'), 'results': results}
+              'metal_validation': os.environ.get('MTL_DEBUG_LAYER', 'unset'),
+              'process_timeout_seconds': PROCESS_TIMEOUT_SECONDS, 'results': results}
     changed = run('git', 'ls-files', '-m', '-o', '--exclude-standard', '-z').stdout.split('\0')
     report['changed_files_sha256'] = {
         name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
