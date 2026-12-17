@@ -59,6 +59,36 @@ impl App {
             return Err("new CAMetalLayer unexpectedly has a Metal device".into());
         }
         layer.set_pixel_format(PixelFormat::BGRA8_UNORM);
+        if layer.pixel_format() != PixelFormat::BGRA8_UNORM {
+            return Err("CAMetalLayer pixel-format round trip failed".into());
+        }
+        layer.set_framebuffer_only(false);
+        if layer.framebuffer_only() {
+            return Err("CAMetalLayer framebufferOnly=false was not retained".into());
+        }
+        layer.set_framebuffer_only(true);
+        if !layer.framebuffer_only() {
+            return Err("CAMetalLayer framebufferOnly=true was not retained".into());
+        }
+        let original_maximum = layer.maximum_drawable_count();
+        if !(2..=3).contains(&original_maximum) {
+            return Err(format!("unexpected maximumDrawableCount={original_maximum}").into());
+        }
+        let alternate_maximum = if original_maximum == 2 { 3 } else { 2 };
+        layer.set_maximum_drawable_count(alternate_maximum)?;
+        if layer.maximum_drawable_count() != alternate_maximum {
+            return Err("CAMetalLayer maximumDrawableCount round trip failed".into());
+        }
+        layer.set_maximum_drawable_count(original_maximum)?;
+        let original_display_sync = layer.display_sync_enabled();
+        layer.set_display_sync_enabled(!original_display_sync);
+        if layer.display_sync_enabled() == original_display_sync {
+            return Err("CAMetalLayer displaySyncEnabled setter had no effect".into());
+        }
+        layer.set_display_sync_enabled(original_display_sync);
+        if layer.display_sync_enabled() != original_display_sync {
+            return Err("CAMetalLayer displaySyncEnabled restore failed".into());
+        }
         if let Some(value) = display_sync_override() {
             layer.set_display_sync_enabled(value);
         }
@@ -66,7 +96,20 @@ impl App {
         println!("main-thread CAMetalLayer::new and pixel-format configuration passed");
         layer.set_device(Some(&device));
         layer.set_drawable_size(640.0, 480.0)?;
+        if layer.drawable_size() != (640.0, 480.0) {
+            return Err("CAMetalLayer drawable-size round trip failed".into());
+        }
+        if layer.device().is_none() {
+            return Err("CAMetalLayer set_device did not retain the rendering device".into());
+        }
+        println!("main-thread CAMetalLayer device, pixel format, framebuffer, drawable size/count, and display sync property round trips passed");
         layer.attach_to_window(window.window_handle()?)?;
+        let legacy_drawable = layer.next_drawable()?;
+        let legacy_queue = device.new_command_queue(None)?;
+        let mut legacy_command = legacy_queue.command_buffer()?;
+        legacy_command.present_drawable(&legacy_drawable);
+        legacy_command.commit().wait()?;
+        println!("main-thread legacy CAMetalLayer drawable acquisition and presentation passed");
         self.layer = Some(layer);
         self.render_pending = true;
         Ok(())

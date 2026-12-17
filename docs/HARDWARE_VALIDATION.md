@@ -61,8 +61,12 @@ control accepts `--drawable-present`, `--display-sync-on`, and
 
 The main-thread window smoke also creates a `CAMetalLayer` with no device,
 checks its initial device state and configures its pixel format before setting
-the rendering device. This covers the main-thread-only layer construction path
-that libtest cannot exercise from its worker threads. Capture-session startup is
+the rendering device. It verifies device, pixel format, framebuffer-only,
+drawable size/count, and display-sync property round trips. It also acquires and
+presents a drawable through the legacy Metal command queue, then
+renders/presents through Metal 4. This covers the main-thread-only layer and
+drawable paths that libtest cannot exercise from its worker threads.
+Capture-session startup is
 reported separately for both SDK destinations. On this host,
 `supportsDestination` returns `false` for GPU Trace documents and Xcode Developer
 Tools; both start attempts return `Capture layer is not inserted.`. The report

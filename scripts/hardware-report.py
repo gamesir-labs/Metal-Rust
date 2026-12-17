@@ -46,6 +46,24 @@ EXERCISED = {
     'metal4::RecordingRenderEncoder::set_render_pipeline_state': 'metal4_compiler_render_triangle_readback',
     'metal4::RecordingRenderEncoder::set_viewport': 'metal4_compiler_render_triangle_readback',
     'metal4::RecordingRenderEncoder::draw_primitives': 'metal4_compiler_render_triangle_readback',
+    'metal::CommandBuffer::commit': 'main_thread_legacy_drawable_presentation',
+    'metal::CommandBuffer::present_drawable': 'main_thread_legacy_drawable_presentation',
+    'metal::Device::new_command_queue': 'main_thread_legacy_drawable_presentation',
+    'quartz_core::Layer': 'metal_layer_main_thread_creation',
+    'quartz_core::Layer::device': 'metal_layer_properties_round_trip',
+    'quartz_core::Layer::set_device': 'metal_layer_properties_round_trip',
+    'quartz_core::Layer::pixel_format': 'metal_layer_properties_round_trip',
+    'quartz_core::Layer::set_pixel_format': 'metal_layer_properties_round_trip',
+    'quartz_core::Layer::framebuffer_only': 'metal_layer_properties_round_trip',
+    'quartz_core::Layer::set_framebuffer_only': 'metal_layer_properties_round_trip',
+    'quartz_core::Layer::drawable_size': 'metal_layer_properties_round_trip',
+    'quartz_core::Layer::set_drawable_size': 'metal_layer_properties_round_trip',
+    'quartz_core::Layer::maximum_drawable_count': 'metal_layer_properties_round_trip',
+    'quartz_core::Layer::set_maximum_drawable_count': 'metal_layer_properties_round_trip',
+    'quartz_core::Layer::display_sync_enabled': 'metal_layer_properties_round_trip',
+    'quartz_core::Layer::set_display_sync_enabled': 'metal_layer_properties_round_trip',
+    'quartz_core::Drawable': 'metal4_window_pixels_visible',
+    'quartz_core::Drawable::texture': 'metal4_window_pixels_visible',
 }
 
 
@@ -110,6 +128,16 @@ def main():
                         'status': 'passed' if layer_creation_passed else 'failed',
                         'reasons': [] if layer_creation_passed else ['main-thread layer smoke marker missing'],
                         'output': output})
+        properties_passed = 'main-thread CAMetalLayer device, pixel format, framebuffer, drawable size/count, and display sync property round trips passed' in output
+        results.append({'test': 'metal_layer_properties_round_trip',
+                        'status': 'passed' if properties_passed else 'failed',
+                        'reasons': [] if properties_passed else ['main-thread layer property checks did not complete'],
+                        'output': output})
+        legacy_drawable_passed = 'main-thread legacy CAMetalLayer drawable acquisition and presentation passed' in output
+        results.append({'test': 'main_thread_legacy_drawable_presentation',
+                        'status': 'passed' if legacy_drawable_passed else 'failed',
+                        'reasons': [] if legacy_drawable_passed else ['legacy drawable presentation marker missing'],
+                        'output': output})
         pixels_visible = 'matching pixels=' in output and any(
             int(line.split('matching pixels=')[-1].split()[0]) >= 100
             for line in output.splitlines() if 'matching pixels=' in line
@@ -139,9 +167,9 @@ def main():
                     result['reasons'].append(
                         'test harness runs off the main thread; equivalent CAMetalLayer::new path passed in the main-thread window smoke'
                     )
-                elif result['test'] == 'drawable_and_capture_paths_are_runtime_gated' and result['status'] == 'skipped':
+                elif result['test'] == 'legacy_drawable_path_requires_main_thread' and result['status'] == 'skipped':
                     result['reasons'].append(
-                        'test harness runs off the main thread; attached Metal 4 drawable rendering and presentation passed in the main-thread window smoke'
+                        'test harness runs off the main thread; legacy and Metal 4 drawable acquisition/presentation passed in the main-thread window smoke'
                     )
     def system(*cmd):
         return run(*cmd).stdout.strip()
