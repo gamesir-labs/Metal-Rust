@@ -69,10 +69,11 @@ drawable paths that libtest cannot exercise from its worker threads.
 Capture-session startup is
 reported separately for both SDK destinations. On this host,
 `supportsDestination` returns `false` for GPU Trace documents and Xcode Developer
-Tools; both start attempts return `Capture layer is not inserted.`. The report
-marks this scenario `skipped` with both capability results and startup errors,
-rather than treating every Metal error as an environment skip. A destination
-that advertises support but fails to start is a test failure.
+Tools; both start attempts return `MTLCaptureErrorDomain` code 1
+(`MTLCaptureErrorNotSupported`) with `Capture layer is not inserted.`. The report
+marks this scenario `skipped` with both capability results and native error
+details, rather than treating every Metal error as an environment skip. A
+destination that advertises support but fails to start is a test failure.
 
 MetalFX tests cover spatial and temporal scaling, interpolation and temporal
 denoising with numerical readback. The temporal test changes the input while
