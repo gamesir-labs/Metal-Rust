@@ -258,6 +258,7 @@ pub struct TemporalScalerDescriptor {
 impl TemporalScalerDescriptor {
     /// Creates a descriptor when the MetalFX class is present at runtime.
     pub fn new() -> Result<Self, Error> {
+        super::ensure_loaded();
         if AnyClass::get(c"MTLFXTemporalScalerDescriptor").is_none() {
             return Err(Error::unsupported(
                 "MetalFX temporal scaling is unavailable on this system",
@@ -449,6 +450,12 @@ impl TemporalScalerDescriptor {
     /// Returns whether the device supports Metal 4 FX temporal scaling.
     #[must_use]
     pub fn supports_metal4_fx(&self, device: &Device) -> bool {
+        let Some(class) = AnyClass::get(c"MTLFXTemporalScalerDescriptor") else {
+            return false;
+        };
+        if !class.metaclass().responds_to(sel!(supportsMetal4FX:)) {
+            return false;
+        }
         MTLFXTemporalScalerDescriptor::supportsMetal4FX(&device.inner)
     }
 
