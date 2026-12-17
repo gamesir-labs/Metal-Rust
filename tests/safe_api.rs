@@ -985,21 +985,68 @@ fn capture_session_is_runtime_gated() {
         skipped("no default Metal device");
         return;
     };
-    let path = std::env::temp_dir().join(format!(
+    use metal_rust::metal::{CaptureDestination, CaptureSession};
+    let trace = std::env::temp_dir().join(format!(
         "metal-rust-capture-{}.gputrace",
         std::process::id()
     ));
-    match metal_rust::CaptureSession::start(&device, &path) {
-        Ok(session) => session.finish(),
-        Err(error)
-            if error.kind() == ErrorKind::Unsupported
-                || error.message().contains("Capture layer is not inserted") =>
-        {
-            skipped(&error)
+    let destinations = [
+        (
+            CaptureDestination::CaptureDestinationGPUTraceDocument,
+            Some(trace.as_path()),
+        ),
+        (CaptureDestination::CaptureDestinationDeveloperTools, None),
+    ];
+    let mut outcomes = Vec::new();
+    let mut started = false;
+    for (destination, path) in destinations {
+        let supported = CaptureSession::supports_destination(destination);
+        match (
+            supported,
+            CaptureSession::start_for_device(&device, destination, path),
+        ) {
+            (Ok(true), Ok(session)) => {
+                session.finish();
+                outcomes.push(format!("{destination:?}: supported and started"));
+                started = true;
+                break;
+            }
+            (Ok(false), Err(error)) => outcomes.push(format!(
+                "{destination:?}: advertised unsupported; start returned ({error})"
+            )),
+            (Ok(true), Err(error)) => panic!(
+                "capture destination {destination:?} advertised support but failed to start: {error}"
+            ),
+            (Ok(false), Ok(session)) => {
+                session.finish();
+                outcomes.push(format!(
+                    "{destination:?}: started despite supportsDestination=false"
+                ));
+                started = true;
+                break;
+            }
+            (Err(error), Ok(session)) => {
+                session.finish();
+                outcomes.push(format!(
+                    "{destination:?}: capability query failed ({error}); capture started"
+                ));
+                started = true;
+                break;
+            }
+            (Err(error), Err(start_error)) => panic!(
+                "capture destination {destination:?} capability query failed ({error}) and start failed ({start_error})"
+            ),
         }
-        Err(error) => panic!("unexpected capture error: {error}"),
     }
-    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_file(&trace);
+    if started {
+        eprintln!(
+            "HARDWARE_PASS: capture session started and stopped; {}",
+            outcomes.join("; ")
+        );
+    } else {
+        skipped(outcomes.join("; "));
+    }
 }
 
 #[test]
