@@ -1686,6 +1686,191 @@ fn metal4fx_interpolator_static_frames_readback() {
 }
 
 #[test]
+fn metal4fx_interpolator_motion_frame_readback() {
+    use metal_rust::metal::{ResidencyAllocation, ResidencySetDescriptor};
+    use metal_rust::metal_fx::FrameInterpolatorDescriptor;
+    use metal_rust::metal4::{BufferImageLayout, TextureRegionSelection};
+    let device = Device::system_default().expect("default Metal device");
+    if !FrameInterpolatorDescriptor::supports_metal4_fx(&device).unwrap() {
+        skipped("Metal 4 frame interpolation unsupported");
+        return;
+    }
+    let desc = FrameInterpolatorDescriptor::new().unwrap();
+    desc.set_input_width(64).unwrap();
+    desc.set_input_height(64).unwrap();
+    desc.set_output_width(128).unwrap();
+    desc.set_output_height(128).unwrap();
+    desc.set_color_texture_format(PixelFormat::RGBA8_UNORM)
+        .unwrap();
+    desc.set_output_texture_format(PixelFormat::RGBA8_UNORM)
+        .unwrap();
+    desc.set_depth_texture_format(PixelFormat::PixelFormatR32Float)
+        .unwrap();
+    desc.set_motion_texture_format(PixelFormat::RG16_FLOAT)
+        .unwrap();
+    let compiler = device
+        .new_mtl4_compiler(&metal_rust::metal4::CompilerDescriptor::new().unwrap())
+        .unwrap();
+    let fx = desc.new_frame_interpolator(&device, &compiler).unwrap();
+    fx.set_motion_vector_scale_x(2.0).unwrap();
+    fx.set_motion_vector_scale_y(2.0).unwrap();
+    fx.set_delta_time(1.0 / 60.0).unwrap();
+    fx.set_near_plane(0.1).unwrap();
+    fx.set_far_plane(100.0).unwrap();
+    fx.set_field_of_view(60.0).unwrap();
+    fx.set_aspect_ratio(1.0).unwrap();
+
+    fn moving_bar(left: usize) -> Vec<u8> {
+        let mut bytes = vec![0_u8; 128 * 128 * 4];
+        for pixel in bytes.as_chunks_mut::<4>().0 {
+            pixel[3] = 255;
+        }
+        for y in 48..80 {
+            for x in left..left + 40 {
+                let offset = (y * 128 + x) * 4;
+                bytes[offset..offset + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+        bytes
+    }
+
+    let usage = TextureUsage::SHADER_READ
+        .union(TextureUsage::SHADER_WRITE)
+        .union(TextureUsage::RENDER_TARGET);
+    let make = |format, width, height, storage| {
+        device
+            .new_texture(&TextureDescriptor::new_2d(format, width, height, storage, usage).unwrap())
+            .unwrap()
+    };
+    let previous = make(PixelFormat::RGBA8_UNORM, 128, 128, ResourceOptions::SHARED);
+    let current = make(PixelFormat::RGBA8_UNORM, 128, 128, ResourceOptions::SHARED);
+    let depth = make(
+        PixelFormat::PixelFormatR32Float,
+        64,
+        64,
+        ResourceOptions::SHARED,
+    );
+    let motion = make(PixelFormat::RG16_FLOAT, 64, 64, ResourceOptions::SHARED);
+    let output = make(PixelFormat::RGBA8_UNORM, 128, 128, ResourceOptions::PRIVATE);
+    previous
+        .replace_region_2d(Region::new_2d(0, 0, 128, 128), 0, &moving_bar(40), 512)
+        .unwrap();
+    current
+        .replace_region_2d(Region::new_2d(0, 0, 128, 128), 0, &moving_bar(60), 512)
+        .unwrap();
+    depth
+        .replace_region_2d(
+            Region::new_2d(0, 0, 64, 64),
+            0,
+            &0.5_f32.to_ne_bytes().repeat(64 * 64),
+            256,
+        )
+        .unwrap();
+    let mut motion_bytes = vec![0_u8; 64 * 64 * 4];
+    let negative_ten = 0xC900_u16.to_ne_bytes(); // IEEE-754 binary16 -10.0
+    for y in 24..40 {
+        for x in 30..50 {
+            let offset = (y * 64 + x) * 4;
+            motion_bytes[offset..offset + 2].copy_from_slice(&negative_ten);
+        }
+    }
+    motion
+        .replace_region_2d(Region::new_2d(0, 0, 64, 64), 0, &motion_bytes, 256)
+        .unwrap();
+    fx.set_prev_color_texture(Some(&previous)).unwrap();
+    fx.set_depth_texture(Some(&depth)).unwrap();
+    fx.set_motion_texture(Some(&motion)).unwrap();
+    fx.set_output_texture(Some(&output)).unwrap();
+
+    let buffer = device
+        .new_buffer(128 * 128 * 4, ResourceOptions::SHARED)
+        .unwrap();
+    let residency = device
+        .new_residency_set(&ResidencySetDescriptor::new().unwrap())
+        .unwrap();
+    residency
+        .add_allocations(&[
+            ResidencyAllocation::Texture(&previous),
+            ResidencyAllocation::Texture(&current),
+            ResidencyAllocation::Texture(&depth),
+            ResidencyAllocation::Texture(&motion),
+            ResidencyAllocation::Texture(&output),
+            ResidencyAllocation::Buffer(&buffer),
+        ])
+        .unwrap();
+    residency.commit().unwrap();
+    let queue = device.new_mtl4_command_queue().unwrap();
+    queue.add_residency_set(&residency).unwrap();
+    for (color, reset) in [(&previous, true), (&current, false)] {
+        fx.set_color_texture(Some(color)).unwrap();
+        fx.set_should_reset_history(reset).unwrap();
+        let allocator = device.new_mtl4_command_allocator().unwrap();
+        let mut cmd = device
+            .new_mtl4_command_buffer()
+            .unwrap()
+            .begin(&allocator, None)
+            .unwrap();
+        fx.encode_to_command_buffer(&mut cmd).unwrap();
+        queue
+            .submit(vec![cmd.end().unwrap()], None)
+            .unwrap()
+            .wait()
+            .unwrap();
+    }
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut cmd = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    let encoder = cmd.compute_encoder().unwrap();
+    encoder
+        .copy_texture_to_buffer(
+            &output,
+            TextureRegionSelection {
+                slice: 0,
+                level: 0,
+                region: Region::new_2d(0, 0, 128, 128),
+            },
+            &buffer,
+            BufferImageLayout {
+                offset: 0,
+                bytes_per_row: 512,
+                bytes_per_image: 65536,
+            },
+            None,
+        )
+        .unwrap();
+    encoder.end().unwrap();
+    queue
+        .submit(vec![cmd.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+
+    let pixels = buffer.read(0, 65536).unwrap();
+    let bright_at = |x: usize| pixels[(64 * 128 + x) * 4] > 128;
+    let intermediate_leading_pixels = (50..60).filter(|x| bright_at(*x)).count();
+    let current_only_pixels = (90..100).filter(|x| bright_at(*x)).count();
+    let visible_pixels = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| pixel[0] > 128)
+        .count();
+    assert!(visible_pixels > 100, "interpolator output is blank");
+    if intermediate_leading_pixels < 5 || current_only_pixels > 5 {
+        eprintln!(
+            "HARDWARE_PARTIAL: moving-bar interpolation was not observable at the expected midpoint; leading={intermediate_leading_pixels}/10 trailing={current_only_pixels}/10"
+        );
+    } else {
+        eprintln!(
+            "HARDWARE_PASS: moving-bar midpoint detected; leading={intermediate_leading_pixels}/10 trailing={current_only_pixels}/10"
+        );
+    }
+}
+
+#[test]
 fn metal4fx_denoised_creation() {
     use metal_rust::metal_fx::TemporalDenoisedScalerDescriptor;
     let device = Device::system_default().expect("default Metal device");

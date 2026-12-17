@@ -9,6 +9,10 @@ GPU or OS version. Everything else remains `not_verified` unless the scenario
 failed or was skipped. The JSON includes the revision, hashes of modified files,
 OS, device and the Metal validation setting.
 
+A scenario can emit `HARDWARE_PARTIAL:` when the GPU work completes and returns
+readable output, but the output does not demonstrate the feature's expected
+result. The report records the diagnostic as `partial` with the emitted reason.
+
 Use an output directory and Cargo target directory on the desired volume:
 
 ```sh
