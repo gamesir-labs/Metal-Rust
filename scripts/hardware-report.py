@@ -84,6 +84,9 @@ def main():
                   else ('skipped_or_partial' if reasons else 'passed'))
         results.append({'test': name, 'status': status, 'reasons': reasons, 'output': proc.stdout})
         print(f'{status}: {name}' + (f' ({"; ".join(reasons)})' if reasons else ''), flush=True)
+    capture = next((result for result in results if result['test'] == 'capture_session_is_runtime_gated'), None)
+    if capture is not None:
+        capture['test'] = 'capture_session_runtime_support'
     proc = run('cargo', 'run', '--example', 'metal4_drawable_smoke')
     status = 'failed' if proc.returncode else 'passed'
     results.append({'test': 'metal4_drawable_smoke', 'status': status, 'reasons': [], 'output': proc.stdout})
@@ -97,6 +100,11 @@ def main():
         if proc.returncode and not reasons:
             reasons = [f'window test exited with status {proc.returncode}']
         output = proc.stdout
+        layer_creation_passed = 'main-thread CAMetalLayer::new and pixel-format configuration passed' in output
+        results.append({'test': 'metal_layer_main_thread_creation',
+                        'status': 'passed' if layer_creation_passed else 'failed',
+                        'reasons': [] if layer_creation_passed else ['main-thread layer smoke marker missing'],
+                        'output': output})
         pixels_visible = 'matching pixels=' in output and any(
             int(line.split('matching pixels=')[-1].split()[0]) >= 100
             for line in output.splitlines() if 'matching pixels=' in line

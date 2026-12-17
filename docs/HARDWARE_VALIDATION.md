@@ -36,6 +36,13 @@ AppKit/legacy Metal control also captured the expected color but reported zero
 for all 39 callbacks. The window image proves the rendered output is visible;
 the timestamp behavior remains failed and unresolved on this OS/session.
 
+The main-thread window smoke also creates a `CAMetalLayer` with no device,
+checks its initial device state and configures its pixel format before setting
+the rendering device. This covers the main-thread-only layer construction path
+that libtest cannot exercise from its worker threads. Capture-session startup is
+reported separately: this host returns `Capture layer is not inserted.` and the
+session is skipped with that explicit environment reason.
+
 MetalFX tests cover spatial and temporal scaling, interpolation and temporal
 denoising with numerical readback. The temporal test changes the input while
 retaining history; the denoiser test also compares output variance for a synthetic

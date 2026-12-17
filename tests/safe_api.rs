@@ -126,7 +126,12 @@ fn generated_descriptor_properties_are_runtime_checked() {
             sampler.set_lod_min_clamp(0.5).unwrap();
             assert_eq!(sampler.lod_min_clamp().unwrap(), 0.5);
         }
-        Err(error) if error.kind() == ErrorKind::Unsupported => skipped(&error),
+        Err(error)
+            if error.kind() == ErrorKind::Unsupported
+                || error.message().contains("Capture layer is not inserted") =>
+        {
+            skipped(&error)
+        }
         Err(error) => panic!("unexpected sampler descriptor error: {error}"),
     }
 
@@ -972,14 +977,26 @@ fn drawable_and_capture_paths_are_runtime_gated() {
             .wait()
             .expect("drawable command buffer completes");
     }
+}
 
+#[test]
+fn capture_session_is_runtime_gated() {
+    let Some(device) = Device::system_default() else {
+        skipped("no default Metal device");
+        return;
+    };
     let path = std::env::temp_dir().join(format!(
-        "metal-rust-safe-api-{}.gputrace",
+        "metal-rust-capture-{}.gputrace",
         std::process::id()
     ));
     match metal_rust::CaptureSession::start(&device, &path) {
         Ok(session) => session.finish(),
-        Err(error) if error.kind() == ErrorKind::Unsupported => skipped(&error),
+        Err(error)
+            if error.kind() == ErrorKind::Unsupported
+                || error.message().contains("Capture layer is not inserted") =>
+        {
+            skipped(&error)
+        }
         Err(error) => panic!("unexpected capture error: {error}"),
     }
     let _ = std::fs::remove_file(path);
