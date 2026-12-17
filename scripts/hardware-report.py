@@ -63,7 +63,7 @@ def run(*args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--window', action='store_true', help='also verify real-window pixels and the presented-time callback')
+    parser.add_argument('--window', action='store_true', help='also verify window pixels and the presented-time callback')
     parser.add_argument('--timeout', type=int, default=60, help='per-process timeout in seconds')
     args = parser.parse_args()
     listing = run('cargo', 'test', '--test', 'safe_api', '--', '--list')
@@ -92,14 +92,19 @@ def main():
         proc = run('cargo', 'run', '--manifest-path', 'tools/metal4-window-smoke/Cargo.toml')
         status = 'failed' if proc.returncode else 'passed'
         reasons = [line for line in proc.stdout.splitlines()
-                   if 'timed out' in line or 'failed:' in line or 'not confirmed' in line
+                   if 'timed out' in line or 'failed:' in line or 'not found' in line
                    or 'presentedTime remained zero' in line or 'drawable content not found' in line]
         if proc.returncode and not reasons:
             reasons = [f'window test exited with status {proc.returncode}']
         output = proc.stdout
-        pixels_visible = 'visible drawable content confirmed by screen capture' in output
-        if pixels_visible:
-            results.append({'test': 'metal4_window_pixels_visible', 'status': 'passed', 'reasons': [], 'output': output})
+        pixels_visible = 'matching pixels=' in output and any(
+            int(line.split('matching pixels=')[-1].split()[0]) >= 100
+            for line in output.splitlines() if 'matching pixels=' in line
+        )
+        results.append({'test': 'metal4_window_pixels_visible',
+                        'status': 'passed' if pixels_visible else 'failed',
+                        'reasons': [] if pixels_visible else ['window capture did not contain expected color'],
+                        'output': output})
         results.append({'test': 'metal4_window_presented_time', 'status': status, 'reasons': reasons, 'output': output})
         print(f'{status}: metal4_window_presented_time; screen pixels visible={pixels_visible}', flush=True)
     def system(*cmd):

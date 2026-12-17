@@ -10,10 +10,11 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::{Window, WindowId};
 
-const EXPECTED_RGB: &str = "19,166,95"; // captured display color after sRGB conversion
+const WINDOW_TITLE: &str = "Metal 4 presentation verification";
 
 enum UserEvent {
     Presented(Result<f64, String>),
+    CaptureWindow,
 }
 
 struct App {
@@ -75,7 +76,7 @@ impl ApplicationHandler<UserEvent> for App {
             return;
         }
         let attrs = Window::default_attributes()
-            .with_title("Metal 4 presentation verification")
+            .with_title(WINDOW_TITLE)
             .with_inner_size(LogicalSize::new(640.0, 480.0));
         match event_loop.create_window(attrs) {
             Ok(window) => {
@@ -94,17 +95,29 @@ impl ApplicationHandler<UserEvent> for App {
         match event {
             UserEvent::Presented(Ok(time)) => {
                 self.presented_callbacks += 1;
+                println!("presented callback time={time:.9}");
                 if time.is_finite() && time > 0.0 {
                     self.last_presented_time = Some(time);
-                    println!("presented callback: {time:.6}");
                 } else {
-                    eprintln!("drawable callback says frame was skipped: time={time}");
                     self.render_pending = true;
                 }
             }
             UserEvent::Presented(Err(error)) => {
                 eprintln!("presented callback failed: {error}");
                 self.render_pending = true;
+            }
+            UserEvent::CaptureWindow => {
+                if let Err(error) = std::process::Command::new("/usr/bin/swift")
+                    .args([
+                        "tools/metal4-window-smoke/CaptureWindow.swift",
+                        WINDOW_TITLE,
+                        "/tmp/metal4-window-smoke.png",
+                    ])
+                    .status()
+                {
+                    eprintln!("window capture helper failed: {error}");
+                }
+                event_loop.exit();
             }
         }
         if Instant::now() >= self.deadline {
@@ -170,37 +183,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         presented_callbacks: 0,
         last_presented_time: None,
     };
+    let proxy = app.proxy.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        let _ = proxy.send_event(UserEvent::CaptureWindow);
+    });
     event_loop.run_app(&mut app)?;
-
-    let screenshot = std::process::Command::new("/usr/sbin/screencapture")
-        .args(["-x", "/tmp/metal4-window-smoke.png"])
-        .status()?;
-    if !screenshot.success() {
-        return Err("screencapture failed".into());
-    }
-    let pixel_check = std::process::Command::new("/usr/bin/swift")
-        .args([
-            "-e",
-            "import AppKit; let i=NSImage(contentsOfFile:\"/tmp/metal4-window-smoke.png\")!; let r=NSBitmapImageRep(data:i.tiffRepresentation!)!; var n=0; for y in stride(from:0,to:r.pixelsHigh,by:5) { for x in stride(from:0,to:r.pixelsWide,by:5) { let c=r.colorAt(x:x,y:y)!.usingColorSpace(.deviceRGB)!; let a=Int((c.redComponent*255).rounded()), b=Int((c.greenComponent*255).rounded()), d=Int((c.blueComponent*255).rounded()); if abs(a-25)<14 && abs(b-166)<14 && abs(d-95)<14 { n += 1 } } }; print(\"matching display pixels=\\(n)\")",
-        ])
-        .output()?;
-    let pixel_text = String::from_utf8_lossy(&pixel_check.stdout);
-    print!("{pixel_text}");
-    let visible_pixels = pixel_text
-        .split("matching display pixels=")
-        .nth(1)
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .unwrap_or_default();
-    if visible_pixels < 100 {
-        return Err(format!(
-            "drawable content not found in screen capture: matching pixels={visible_pixels}"
-        )
-        .into());
-    }
-    println!("visible drawable content confirmed by screen capture");
     if app.last_presented_time.is_none() {
         return Err(format!(
-            "drawable was visible, but presentedTime remained zero in {} callbacks; expected RGB near {EXPECTED_RGB}",
+            "window drawable presented callback reported zero in {} callbacks",
             app.presented_callbacks
         )
         .into());
