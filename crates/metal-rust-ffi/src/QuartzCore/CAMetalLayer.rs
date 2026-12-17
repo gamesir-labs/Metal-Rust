@@ -10,7 +10,7 @@ use objc2_core_foundation::CGSize;
 use objc2_core_graphics::CGColorSpace;
 use objc2_foundation::{NSObjectProtocol, NSThread};
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
-use raw_window_handle::{AppKitWindowHandle, RawWindowHandle};
+use raw_window_handle::{AppKitWindowHandle, RawWindowHandle, WindowHandle};
 
 /// An owned `CAMetalLayer`.
 pub struct Layer {
@@ -58,15 +58,14 @@ impl Layer {
     }
 
     /// Installs this layer as an AppKit view's backing layer.
-    pub fn attach_to_window(&self, handle: RawWindowHandle) -> Result<(), Error> {
-        let RawWindowHandle::AppKit(AppKitWindowHandle { ns_view, .. }) = handle else {
+    pub fn attach_to_window(&self, handle: WindowHandle<'_>) -> Result<(), Error> {
+        let RawWindowHandle::AppKit(AppKitWindowHandle { ns_view, .. }) = handle.as_raw() else {
             return Err(Error::unsupported(
                 "CAMetalLayer attachment requires an AppKit window handle",
             ));
         };
-        // SAFETY: A non-null AppKit view pointer is supplied by
-        // `raw-window-handle`; the synchronous call ends before the borrow can
-        // expire.
+        // SAFETY: WindowHandle guarantees the non-null AppKit view is valid
+        // throughout its borrowed lifetime, including this synchronous call.
         let view = unsafe { ns_view.cast::<AnyObject>().as_ref() };
         // SAFETY: Every Objective-C object implements respondsToSelector:.
         let supports_layer_backing: bool =
@@ -82,8 +81,8 @@ impl Layer {
         // SAFETY: The view and layer are live for this synchronous retained
         // assignment, and selector availability was checked above.
         unsafe {
-            let _: () = msg_send![view, setWantsLayer: true];
             let _: () = msg_send![view, setLayer: &*self.inner];
+            let _: () = msg_send![view, setWantsLayer: true];
         }
         Ok(())
     }

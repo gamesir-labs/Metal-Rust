@@ -1,7 +1,7 @@
 //! Safe Core Animation Metal layer and drawable wrappers.
 
 use crate::{Device, Error, PixelFormat, Texture};
-use raw_window_handle::RawWindowHandle;
+use raw_window_handle::WindowHandle;
 
 /// An owned Core Graphics color space accepted by `CAMetalLayer`.
 pub struct ColorSpace {
@@ -39,9 +39,15 @@ impl Layer {
 
     /// Installs this layer as an AppKit window's backing layer.
     ///
-    /// The handle is consumed synchronously; this API never exposes the
-    /// Objective-C view or layer pointer.
-    pub fn attach_to_window(&self, handle: RawWindowHandle) -> Result<(), Error> {
+    /// The borrowed handle keeps the view valid during the synchronous call.
+    /// A raw handle alone is insufficient because it may refer to a destroyed view.
+    ///
+    /// ```compile_fail
+    /// fn invalid(layer: &metal_rust::Layer, raw: raw_window_handle::RawWindowHandle) {
+    ///     layer.attach_to_window(raw).unwrap();
+    /// }
+    /// ```
+    pub fn attach_to_window(&self, handle: WindowHandle<'_>) -> Result<(), Error> {
         self.inner.attach_to_window(handle).map_err(Error::from_ffi)
     }
 

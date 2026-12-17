@@ -906,6 +906,7 @@ pub(super) fn audited_bytes_per_pixel(pixel_format: PixelFormat) -> Result<usize
         | PixelFormat::BGRA8_UNORM
         | PixelFormat::RGBA8_UNORM_SRGB
         | PixelFormat::BGRA8_UNORM_SRGB
+        | PixelFormat::PixelFormatR32Float
         | PixelFormat::RG16_FLOAT
         | PixelFormat::DEPTH32_FLOAT => Ok(4),
         PixelFormat::R16_FLOAT => Ok(2),

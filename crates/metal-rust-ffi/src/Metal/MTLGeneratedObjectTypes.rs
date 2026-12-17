@@ -37873,6 +37873,7 @@ pub mod metal_fx {
     impl FrameInterpolatorDescriptor {
         /// Creates a default `MTLFX::FrameInterpolatorDescriptor` when `MTLFXFrameInterpolatorDescriptor` is available.
         pub fn new() -> Result<Self, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class = AnyClass::get(c"MTLFXFrameInterpolatorDescriptor").ok_or_else(|| {
                 FrameworkError::unsupported(
                     "MTLFXFrameInterpolatorDescriptor is unavailable on this system",
@@ -38257,6 +38258,7 @@ pub mod metal_fx {
         }
         /// Runs `MTLFX::FrameInterpolatorDescriptor::supportsDevice` after class and selector availability checks.
         pub fn supports_device(device: &crate::Device) -> Result<bool, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class = AnyClass::get(c"MTLFXFrameInterpolatorDescriptor").ok_or_else(|| {
                 FrameworkError::unsupported("MTLFXFrameInterpolatorDescriptor is unavailable")
             })?;
@@ -38275,6 +38277,7 @@ pub mod metal_fx {
         }
         /// Runs `MTLFX::FrameInterpolatorDescriptor::supportsMetal4FX` after class and selector availability checks.
         pub fn supports_metal4_fx(device: &crate::Device) -> Result<bool, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class = AnyClass::get(c"MTLFXFrameInterpolatorDescriptor").ok_or_else(|| {
                 FrameworkError::unsupported("MTLFXFrameInterpolatorDescriptor is unavailable")
             })?;
@@ -38999,6 +39002,7 @@ pub mod metal_fx {
         }
         /// Runs `MTLFX::SpatialScalerDescriptor::supportsDevice` after class and selector availability checks.
         pub fn supports_device(device: &crate::Device) -> Result<bool, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class = AnyClass::get(c"MTLFXSpatialScalerDescriptor").ok_or_else(|| {
                 FrameworkError::unsupported("MTLFXSpatialScalerDescriptor is unavailable")
             })?;
@@ -39017,6 +39021,7 @@ pub mod metal_fx {
         }
         /// Runs `MTLFX::SpatialScalerDescriptor::supportsMetal4FX` after class and selector availability checks.
         pub fn supports_metal4_fx(device: &crate::Device) -> Result<bool, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class = AnyClass::get(c"MTLFXSpatialScalerDescriptor").ok_or_else(|| {
                 FrameworkError::unsupported("MTLFXSpatialScalerDescriptor is unavailable")
             })?;
@@ -41165,6 +41170,20 @@ pub mod metal_fx {
         "MTLFX::TemporalDenoisedScalerDescriptor"
     );
     impl TemporalDenoisedScalerDescriptor {
+        /// Creates a default `MTLFX::TemporalDenoisedScalerDescriptor` when `MTLFXTemporalDenoisedScalerDescriptor` is available.
+        pub fn new() -> Result<Self, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
+            let class =
+                AnyClass::get(c"MTLFXTemporalDenoisedScalerDescriptor").ok_or_else(|| {
+                    FrameworkError::unsupported(
+                        "MTLFXTemporalDenoisedScalerDescriptor is unavailable on this system",
+                    )
+                })?;
+            // SAFETY: `new` follows Objective-C retained-return conventions;
+            // the SDK declares this descriptor as an NSObject subclass with inherited initialization.
+            let inner = unsafe { msg_send![class, new] };
+            Ok(Self::from_inner(inner))
+        }
         /// Reads `MTLFX::TemporalDenoisedScalerDescriptor::inputContentMaxScale` when the runtime selector is available.
         pub fn input_content_max_scale(&self) -> Result<f32, FrameworkError> {
             if !self.responds_to(sel!(inputContentMaxScale)) {
@@ -41983,6 +42002,7 @@ pub mod metal_fx {
         pub fn supported_input_content_max_scale(
             device: &crate::Device,
         ) -> Result<f32, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class =
                 AnyClass::get(c"MTLFXTemporalDenoisedScalerDescriptor").ok_or_else(|| {
                     FrameworkError::unsupported(
@@ -42012,6 +42032,7 @@ pub mod metal_fx {
         pub fn supported_input_content_min_scale(
             device: &crate::Device,
         ) -> Result<f32, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class =
                 AnyClass::get(c"MTLFXTemporalDenoisedScalerDescriptor").ok_or_else(|| {
                     FrameworkError::unsupported(
@@ -42039,6 +42060,7 @@ pub mod metal_fx {
         }
         /// Runs `MTLFX::TemporalDenoisedScalerDescriptor::supportsDevice` after class and selector availability checks.
         pub fn supports_device(device: &crate::Device) -> Result<bool, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class =
                 AnyClass::get(c"MTLFXTemporalDenoisedScalerDescriptor").ok_or_else(|| {
                     FrameworkError::unsupported(
@@ -42060,6 +42082,7 @@ pub mod metal_fx {
         }
         /// Runs `MTLFX::TemporalDenoisedScalerDescriptor::supportsMetal4FX` after class and selector availability checks.
         pub fn supports_metal4_fx(device: &crate::Device) -> Result<bool, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class =
                 AnyClass::get(c"MTLFXTemporalDenoisedScalerDescriptor").ok_or_else(|| {
                     FrameworkError::unsupported(
@@ -44452,6 +44475,7 @@ pub mod metal_fx {
         pub fn supported_input_content_max_scale(
             device: &crate::Device,
         ) -> Result<f32, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class = AnyClass::get(c"MTLFXTemporalScalerDescriptor").ok_or_else(|| {
                 FrameworkError::unsupported("MTLFXTemporalScalerDescriptor is unavailable")
             })?;
@@ -44478,6 +44502,7 @@ pub mod metal_fx {
         pub fn supported_input_content_min_scale(
             device: &crate::Device,
         ) -> Result<f32, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class = AnyClass::get(c"MTLFXTemporalScalerDescriptor").ok_or_else(|| {
                 FrameworkError::unsupported("MTLFXTemporalScalerDescriptor is unavailable")
             })?;
@@ -44502,6 +44527,7 @@ pub mod metal_fx {
         }
         /// Runs `MTLFX::TemporalScalerDescriptor::supportsDevice` after class and selector availability checks.
         pub fn supports_device(device: &crate::Device) -> Result<bool, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class = AnyClass::get(c"MTLFXTemporalScalerDescriptor").ok_or_else(|| {
                 FrameworkError::unsupported("MTLFXTemporalScalerDescriptor is unavailable")
             })?;
@@ -44520,6 +44546,7 @@ pub mod metal_fx {
         }
         /// Runs `MTLFX::TemporalScalerDescriptor::supportsMetal4FX` after class and selector availability checks.
         pub fn supports_metal4_fx(device: &crate::Device) -> Result<bool, FrameworkError> {
+            crate::metal_fx::ensure_loaded();
             let class = AnyClass::get(c"MTLFXTemporalScalerDescriptor").ok_or_else(|| {
                 FrameworkError::unsupported("MTLFXTemporalScalerDescriptor is unavailable")
             })?;

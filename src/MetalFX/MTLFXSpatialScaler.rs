@@ -114,6 +114,18 @@ impl SpatialScalerDescriptor {
             .map(|inner| SpatialScaler { inner })
             .map_err(Error::from_ffi)
     }
+
+    /// Creates a Metal 4 spatial scaler with the supplied compiler.
+    pub fn new_mtl4_scaler(
+        &self,
+        device: &Device,
+        compiler: &crate::metal4::Compiler,
+    ) -> Result<crate::metal4_fx::SpatialScaler, Error> {
+        self.inner
+            .new_mtl4_scaler(&device.inner, &compiler.inner)
+            .map(crate::metal4_fx::SpatialScaler::from_ffi)
+            .map_err(Error::from_ffi)
+    }
 }
 
 /// An owned MetalFX spatial scaler.

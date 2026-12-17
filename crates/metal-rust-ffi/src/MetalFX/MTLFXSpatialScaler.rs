@@ -163,6 +163,7 @@ pub struct SpatialScalerDescriptor {
 impl SpatialScalerDescriptor {
     /// Creates a descriptor when the MetalFX class is present at runtime.
     pub fn new() -> Result<Self, Error> {
+        super::ensure_loaded();
         if AnyClass::get(c"MTLFXSpatialScalerDescriptor").is_none() {
             return Err(Error::unsupported(
                 "MetalFX spatial scaling is unavailable on this system",
@@ -270,6 +271,15 @@ impl SpatialScalerDescriptor {
     /// Returns whether the device supports the Metal 4 FX implementation.
     #[must_use]
     pub fn supports_metal4_fx(&self, device: &Device) -> bool {
+        let Some(class) = AnyClass::get(c"MTLFXSpatialScalerDescriptor") else {
+            return false;
+        };
+        if !class
+            .metaclass()
+            .responds_to(objc2::sel!(supportsMetal4FX:))
+        {
+            return false;
+        }
         MTLFXSpatialScalerDescriptor::supportsMetal4FX(&device.inner)
     }
 
@@ -288,6 +298,28 @@ impl SpatialScalerDescriptor {
                 _thread_bound: ThreadBound::new(),
             })
             .ok_or_else(|| Error::unsupported("MetalFX spatial scaling is unavailable"))
+    }
+
+    /// Creates a Metal 4 spatial scaler using the supplied compiler.
+    pub fn new_mtl4_scaler(
+        &self,
+        device: &Device,
+        compiler: &crate::metal::generated_object_types::metal4::Compiler,
+    ) -> Result<crate::metal::generated_object_types::metal4_fx::SpatialScaler, Error> {
+        // SAFETY: NSObject implements respondsToSelector: and the selector is from the SDK.
+        let available: bool = unsafe {
+            objc2::msg_send![&*self.inner, respondsToSelector: objc2::sel!(newSpatialScalerWithDevice:compiler:)]
+        };
+        if !available {
+            return Err(Error::unsupported("Metal 4 spatial scaling is unavailable"));
+        }
+        // SAFETY: The checked selector takes a live device and compiler and returns a retained object.
+        let value: Option<Retained<objc2::runtime::AnyObject>> = unsafe {
+            objc2::msg_send![&*self.inner, newSpatialScalerWithDevice: &*device.inner, compiler: compiler.as_inner()]
+        };
+        value
+            .map(crate::metal::generated_object_types::metal4_fx::SpatialScaler::from_inner)
+            .ok_or_else(|| Error::unsupported("Metal 4 spatial scaling is unavailable"))
     }
 }
 

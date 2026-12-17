@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Run safe_api tests individually and save explicit hardware outcomes as JSON."""
+import argparse
+import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Only declarations explicitly exercised by these scenarios are marked. A
+# passing scenario does not prove every input or all devices for that API.
+EXERCISED = {
+    'metal4::ArgumentTable::set_buffer': 'metal4_compute_argument_table_and_event_handoff',
+    'metal4::ArgumentTable::set_texture': 'metal4_compute_texture_argument_table_readback',
+    'metal4::ArgumentTableDescriptor::set_max_texture_bind_count': 'metal4_compute_texture_argument_table_readback',
+    'metal4::ComputePipelineDescriptor::set_compute_function_descriptor': 'metal4_compute_texture_argument_table_readback',
+    'metal4::CommandQueue::signal_event': 'metal4_compute_argument_table_and_event_handoff',
+    'metal4::CommandQueue::wait_for_event': 'metal4_compute_argument_table_and_event_handoff',
+    'metal4::CommandQueue::add_residency_set': 'metal4_compute_argument_table_and_event_handoff',
+    'metal4::CommandQueue::signal_drawable': 'metal4_drawable_smoke',
+    'metal4::CommandQueue::wait_for_drawable': 'metal4_drawable_smoke',
+    'metal4::RecordingCommandBuffer::compute_encoder': 'metal4_compute_argument_table_and_event_handoff',
+    'metal4::RecordingCommandBuffer::end': 'metal4_compute_argument_table_and_event_handoff',
+    'metal4::RecordingComputeEncoder::set_argument_table': 'metal4_compute_argument_table_and_event_handoff',
+    'metal4::RecordingComputeEncoder::set_compute_pipeline_state': 'metal4_compute_argument_table_and_event_handoff',
+    'metal4::RecordingComputeEncoder::dispatch_threads': 'metal4_compute_argument_table_and_event_handoff',
+    'metal4::RecordingComputeEncoder::copy_buffer': 'metal4_compute_argument_table_and_event_handoff',
+    'metal4::RecordingComputeEncoder::fill_buffer': 'metal4_fence_orders_compute_encoder_blits',
+    'metal4::RecordingComputeEncoder::update_fence': 'metal4_fence_orders_compute_encoder_blits',
+    'metal4::RecordingComputeEncoder::wait_for_fence': 'metal4_fence_orders_compute_encoder_blits',
+    'metal_fx::TemporalDenoisedScalerDescriptor::new_temporal_denoised_scaler': 'metal4fx_denoised_constant_image_readback',
+    'metal4_fx::SpatialScaler::encode_to_command_buffer': 'metal4fx_spatial_constant_image_readback',
+    'metal4_fx::TemporalScaler::encode_to_command_buffer': 'metal4fx_temporal_constant_image_readback',
+    'metal4_fx::FrameInterpolator::encode_to_command_buffer': 'metal4fx_interpolator_static_frames_readback',
+    'metal4_fx::TemporalDenoisedScaler::encode_to_command_buffer': 'metal4fx_denoised_constant_image_readback',
+    'metal4::Compiler::new_library': 'metal4_compiler_render_triangle_readback',
+    'metal4::LibraryDescriptor::set_source': 'metal4_compiler_render_triangle_readback',
+    'metal4::LibraryFunctionDescriptor::set_library': 'metal4_compiler_render_triangle_readback',
+    'metal4::LibraryFunctionDescriptor::set_name': 'metal4_compiler_render_triangle_readback',
+    'metal4::RenderPipelineDescriptor::set_vertex_function_descriptor': 'metal4_compiler_render_triangle_readback',
+    'metal4::RenderPipelineDescriptor::set_fragment_function_descriptor': 'metal4_compiler_render_triangle_readback',
+    'metal4::RecordingRenderEncoder::set_render_pipeline_state': 'metal4_compiler_render_triangle_readback',
+    'metal4::RecordingRenderEncoder::set_viewport': 'metal4_compiler_render_triangle_readback',
+    'metal4::RecordingRenderEncoder::draw_primitives': 'metal4_compiler_render_triangle_readback',
+}
+
+
+def run(*args):
+    try:
+        return subprocess.run(args, cwd=ROOT, text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, env=os.environ.copy(), timeout=60)
+    except subprocess.TimeoutExpired as error:
+        output = error.stdout or b''
+        if isinstance(output, bytes):
+            output = output.decode(errors='replace')
+        return subprocess.CompletedProcess(args, 124, output + '\nTimed out after 60 seconds')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--window', action='store_true', help='also open a real window and require an on-screen presentation callback')
+    args = parser.parse_args()
+    listing = run('cargo', 'test', '--test', 'safe_api', '--', '--list')
+    if listing.returncode:
+        print(listing.stdout, file=sys.stderr)
+        return listing.returncode
+    names = [line.removesuffix(': test') for line in listing.stdout.splitlines()
+             if line.endswith(': test')]
+    if not names:
+        raise RuntimeError('no safe_api tests discovered')
+    results = []
+    for name in names:
+        proc = run('cargo', 'test', '--test', 'safe_api', name, '--', '--exact', '--nocapture')
+        reasons = [line.split('HARDWARE_SKIP:', 1)[1].strip()
+                   for line in proc.stdout.splitlines() if 'HARDWARE_SKIP:' in line]
+        # Cargo exits successfully even when a filter selects zero tests.
+        status = ('failed' if proc.returncode or '1 passed; 0 failed' not in proc.stdout
+                  else ('skipped_or_partial' if reasons else 'passed'))
+        results.append({'test': name, 'status': status, 'reasons': reasons, 'output': proc.stdout})
+        print(f'{status}: {name}' + (f' ({"; ".join(reasons)})' if reasons else ''), flush=True)
+    proc = run('cargo', 'run', '--example', 'metal4_drawable_smoke')
+    status = 'failed' if proc.returncode else 'passed'
+    results.append({'test': 'metal4_drawable_smoke', 'status': status, 'reasons': [], 'output': proc.stdout})
+    print(f'{status}: metal4_drawable_smoke (offscreen layer; GPU completion)', flush=True)
+    if args.window:
+        proc = run('cargo', 'run', '--manifest-path', 'tools/metal4-window-smoke/Cargo.toml')
+        status = 'failed' if proc.returncode else 'passed'
+        reasons = [line for line in proc.stdout.splitlines()
+                   if 'timed out' in line or 'failed:' in line or 'not confirmed' in line]
+        if proc.returncode and not reasons:
+            reasons = [f'window test exited with status {proc.returncode}']
+        results.append({'test': 'metal4_window_presentation', 'status': status, 'reasons': reasons, 'output': proc.stdout})
+        print(f'{status}: metal4_window_presentation (on-screen callback)', flush=True)
+    def system(*cmd):
+        return run(*cmd).stdout.strip()
+    report = {'timestamp_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'revision': system('git', 'rev-parse', 'HEAD'),
+              'working_tree': system('git', 'status', '--short'),
+              'os': system('sw_vers'), 'hardware': system('sysctl', '-n', 'machdep.cpu.brand_string'),
+              'metal_validation': os.environ.get('MTL_DEBUG_LAYER', 'unset'), 'results': results}
+    changed = run('git', 'ls-files', '-m', '-o', '--exclude-standard', '-z').stdout.split('\0')
+    report['changed_files_sha256'] = {
+        name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+        for name in changed if name and (ROOT / name).is_file()
+    }
+    by_name = {result['test']: result for result in results}
+    mappings = json.loads((ROOT / 'api/coverage.json').read_text())['mappings']
+    report['declarations'] = {}
+    for declaration, mapping in mappings.items():
+        test = EXERCISED.get(mapping['rust'])
+        outcome = by_name.get(test) if test else None
+        report['declarations'][declaration] = {
+            'rust': mapping['rust'], 'test': test,
+            # An exercised scenario is not an exhaustive proof of this API.
+            'status': ('exercised_in_scenario' if outcome and outcome['status'] == 'passed'
+                       else outcome['status'] if outcome else 'not_verified'),
+        }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n')
+    return int(any(result['status'] == 'failed' for result in results))
+
+
+if __name__ == '__main__':
+    sys.exit(main())
