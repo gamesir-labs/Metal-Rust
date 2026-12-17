@@ -95,7 +95,11 @@ fn run_interop_smoke() -> SmokeResult<()> {
     // resources below use this one native device.
     let raw_device = unsafe { device.as_mtl_device() }.retain();
     let hal_device =
-        unsafe { HalMetalDevice::device_from_raw(raw_device, wgpu_types::Features::empty()) };
+        unsafe { HalMetalDevice::device_from_raw(
+            raw_device,
+            wgpu_types::Features::empty(),
+            &wgpu_types::Limits::defaults(),
+        ) };
     // SAFETY: the raw command queue is created by the same MTLDevice retained
     // by `hal_device`; timestamp queries are not used in this test.
     let raw_hal_queue = unsafe { device.as_mtl_device() }
@@ -128,6 +132,7 @@ fn run_interop_smoke() -> SmokeResult<()> {
                 height: HEIGHT as u32,
                 depth: 1,
             },
+            None,
         )
     };
     // SAFETY: same creation and descriptor invariants as the source texture;
@@ -147,6 +152,7 @@ fn run_interop_smoke() -> SmokeResult<()> {
                 height: HEIGHT as u32,
                 depth: 1,
             },
+            None,
         )
     };
 
@@ -190,6 +196,7 @@ fn run_interop_smoke() -> SmokeResult<()> {
                 TextureBarrier {
                     texture: &hal_source,
                     range: wgpu_types::ImageSubresourceRange::default(),
+                    queue_family_ownership_transfer: None,
                     usage: StateTransition {
                         // Metal-Rust initialized this through another queue,
                         // so its prior HAL usage is unknown.
@@ -200,6 +207,7 @@ fn run_interop_smoke() -> SmokeResult<()> {
                 TextureBarrier {
                     texture: &hal_destination,
                     range: wgpu_types::ImageSubresourceRange::default(),
+                    queue_family_ownership_transfer: None,
                     usage: StateTransition {
                         from: wgpu_types::TextureUses::UNINITIALIZED,
                         to: wgpu_types::TextureUses::COPY_DST,
