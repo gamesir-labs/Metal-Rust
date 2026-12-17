@@ -31,8 +31,13 @@ impl App {
     fn attach(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let window = self.window.as_ref().ok_or("window missing")?;
         let device = Device::system_default().ok_or("no Metal device")?;
-        let layer = Layer::with_device(&device)?;
+        let layer = Layer::new()?;
+        if layer.device().is_some() {
+            return Err("new CAMetalLayer unexpectedly has a Metal device".into());
+        }
         layer.set_pixel_format(PixelFormat::BGRA8_UNORM);
+        println!("main-thread CAMetalLayer::new and pixel-format configuration passed");
+        layer.set_device(Some(&device));
         layer.set_drawable_size(640.0, 480.0)?;
         layer.attach_to_window(window.window_handle()?)?;
         self.layer = Some(layer);
