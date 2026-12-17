@@ -14,6 +14,9 @@ final class Reference: NSObject, NSApplicationDelegate {
     var nonzeroPresentedTimes = 0
     let useTransactionPresentation = CommandLine.arguments.contains("--transaction")
     let useDrawablePresentAtTime = CommandLine.arguments.contains("--present-at-time")
+    let useDirectDrawablePresent = CommandLine.arguments.contains("--drawable-present")
+    let displaySyncOverride: Bool? = CommandLine.arguments.contains("--display-sync-on") ? true
+        : CommandLine.arguments.contains("--display-sync-off") ? false : nil
     let oneShot = CommandLine.arguments.contains("--single-frame")
     func applicationDidFinishLaunching(_ notification: Notification) {
         queue = device.makeCommandQueue()!
@@ -25,6 +28,7 @@ final class Reference: NSObject, NSApplicationDelegate {
         layer.device = device
         layer.pixelFormat = .bgra8Unorm
         layer.presentsWithTransaction = useTransactionPresentation
+        if let displaySyncOverride { layer.displaySyncEnabled = displaySyncOverride }
         view.wantsLayer = true
         layer.frame = view.bounds
         layer.drawableSize = CGSize(width: 128, height: 128)
@@ -35,6 +39,8 @@ final class Reference: NSObject, NSApplicationDelegate {
         window.orderFrontRegardless()
         print("native presentsWithTransaction=\(layer.presentsWithTransaction)")
         print("native uses MTLDrawable.presentAtTime=\(useDrawablePresentAtTime)")
+        print("native uses MTLDrawable.present=\(useDirectDrawablePresent)")
+        print("native displaySyncEnabled=\(layer.displaySyncEnabled)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.draw() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { self.finish() }
     }
@@ -57,6 +63,8 @@ final class Reference: NSObject, NSApplicationDelegate {
         }
         if useDrawablePresentAtTime {
             drawable.present(at: CACurrentMediaTime() + 0.25)
+        } else if useDirectDrawablePresent {
+            drawable.present()
         } else {
             command.present(drawable)
         }
