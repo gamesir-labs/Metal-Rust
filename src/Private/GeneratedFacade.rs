@@ -17402,6 +17402,12 @@ pub(crate) mod metal_fx {
         ) -> Self {
             Self { inner }
         }
+        /// Creates a default `MTLFX::TemporalDenoisedScalerDescriptor` after availability checks.
+        pub fn new() -> Result<Self, crate::Error> {
+            metal_rust_ffi::__private::objects::metal_fx::TemporalDenoisedScalerDescriptor::new()
+                .map(Self::from_ffi)
+                .map_err(crate::Error::from_ffi)
+        }
         /// Reads the `input_content_max_scale` property with availability checks.
         pub fn input_content_max_scale(&self) -> Result<f32, crate::Error> {
             self.inner

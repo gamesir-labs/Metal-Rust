@@ -1,0 +1,12 @@
+[package]
+name = "metal4-window-smoke"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+metal-rust = { path = "../.." }
+raw-window-handle = "0.6.2"
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }

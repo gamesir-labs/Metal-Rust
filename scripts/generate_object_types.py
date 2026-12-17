@@ -374,7 +374,7 @@ def default_constructible_classes(declarations: list[dict[str, Any]]) -> set[str
         for parent, names in methods.items()
         if {"alloc", "init"}.issubset(names)
         and parent.startswith(("MTL::", "MTL4::", "MTLFX::", "MTL4FX::"))
-    }
+    } | {"MTLFX::TemporalDenoisedScalerDescriptor"}
 
 
 def runtime_class_name(qualified_name: str) -> str:
@@ -575,11 +575,14 @@ def render(declarations: list[dict[str, Any]]) -> str:
                     lines += [
                         f"        /// Creates a default `{qualified_name}` when `{runtime_name}` is available.",
                         "        pub fn new() -> Result<Self, FrameworkError> {",
+                        *(["            crate::metal_fx::ensure_loaded();"] if qualified_name.startswith("MTLFX::") else []),
                         f"            let class = AnyClass::get(c\"{runtime_name}\").ok_or_else(||",
                         f"                FrameworkError::unsupported(\"{runtime_name} is unavailable on this system\")",
                         "            )?;",
                         "            // SAFETY: `new` follows Objective-C retained-return conventions;",
-                        "            // the inventory declares both alloc and zero-argument init.",
+                        ("            // the SDK declares this descriptor as an NSObject subclass with inherited initialization."
+                         if qualified_name == "MTLFX::TemporalDenoisedScalerDescriptor" else
+                         "            // the inventory declares both alloc and zero-argument init."),
                         "            let inner = unsafe { msg_send![class, new] };",
                         "            Ok(Self::from_inner(inner))",
                         "        }",
@@ -799,6 +802,7 @@ def render(declarations: list[dict[str, Any]]) -> str:
                     lines += [
                         f"        /// Runs `{qualified_name}::{objc_selector}` after class and selector availability checks.",
                         f"        pub fn {rust_name}(device: &crate::Device) -> Result<{return_type}, FrameworkError> {{",
+                        *(["            crate::metal_fx::ensure_loaded();"] if qualified_name.startswith("MTLFX::") else []),
                         f"            let class = AnyClass::get(c\"{runtime_class_name(qualified_name)}\").ok_or_else(|| FrameworkError::unsupported(\"{runtime_class_name(qualified_name)} is unavailable\"))?;",
                         f"            let selector = sel!({objc_selector}:);",
                         "            // SAFETY: every Objective-C class object implements respondsToSelector:.",

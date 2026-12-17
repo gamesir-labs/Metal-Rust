@@ -7,6 +7,10 @@ use metal_rust::{
 };
 use static_assertions::assert_not_impl_any;
 
+fn skipped(reason: impl std::fmt::Display) {
+    eprintln!("HARDWARE_SKIP: {reason}");
+}
+
 assert_not_impl_any!(metal_rust::Device: Send, Sync);
 assert_not_impl_any!(metal_rust::CommandQueue: Send, Sync);
 assert_not_impl_any!(metal_rust::Library: Send, Sync);
@@ -107,27 +111,35 @@ fn foundation_native_substitutes_and_owned_objects_are_safe() {
 fn generated_descriptor_properties_are_runtime_checked() {
     use metal_rust::metal::{ComputePipelineDescriptor, SamplerAddressMode, SamplerDescriptor};
 
-    if let Ok(sampler) = SamplerDescriptor::new() {
-        sampler.set_normalized_coordinates(false).unwrap();
-        assert!(!sampler.normalized_coordinates().unwrap());
-        sampler
-            .set_s_address_mode(SamplerAddressMode::SamplerAddressModeClampToEdge)
-            .unwrap();
-        assert_eq!(
-            sampler.s_address_mode().unwrap(),
-            SamplerAddressMode::SamplerAddressModeClampToEdge
-        );
-        assert!(sampler.set_lod_min_clamp(f32::NAN).is_err());
-        sampler.set_lod_min_clamp(0.5).unwrap();
-        assert_eq!(sampler.lod_min_clamp().unwrap(), 0.5);
+    match SamplerDescriptor::new() {
+        Ok(sampler) => {
+            sampler.set_normalized_coordinates(false).unwrap();
+            assert!(!sampler.normalized_coordinates().unwrap());
+            sampler
+                .set_s_address_mode(SamplerAddressMode::SamplerAddressModeClampToEdge)
+                .unwrap();
+            assert_eq!(
+                sampler.s_address_mode().unwrap(),
+                SamplerAddressMode::SamplerAddressModeClampToEdge
+            );
+            assert!(sampler.set_lod_min_clamp(f32::NAN).is_err());
+            sampler.set_lod_min_clamp(0.5).unwrap();
+            assert_eq!(sampler.lod_min_clamp().unwrap(), 0.5);
+        }
+        Err(error) if error.kind() == ErrorKind::Unsupported => skipped(&error),
+        Err(error) => panic!("unexpected sampler descriptor error: {error}"),
     }
 
-    if let Ok(pipeline) = ComputePipelineDescriptor::new() {
-        pipeline.set_label("generated-safe-property").unwrap();
-        assert_eq!(
-            pipeline.label().unwrap().as_deref(),
-            Some("generated-safe-property")
-        );
+    match ComputePipelineDescriptor::new() {
+        Ok(pipeline) => {
+            pipeline.set_label("generated-safe-property").unwrap();
+            assert_eq!(
+                pipeline.label().unwrap().as_deref(),
+                Some("generated-safe-property")
+            );
+        }
+        Err(error) if error.kind() == ErrorKind::Unsupported => skipped(&error),
+        Err(error) => panic!("unexpected compute descriptor error: {error}"),
     }
 }
 
@@ -163,7 +175,10 @@ fn texture_descriptor_rejects_invalid_dimensions_and_mips() {
 fn metalfx_descriptors_reject_zero_dimensions_without_runtime_creation() {
     let spatial = match SpatialScalerDescriptor::new() {
         Ok(descriptor) => descriptor,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected spatial descriptor error: {error}"),
     };
     let spatial_error = match spatial.configure(
@@ -181,7 +196,10 @@ fn metalfx_descriptors_reject_zero_dimensions_without_runtime_creation() {
 
     let temporal = match TemporalScalerDescriptor::new() {
         Ok(descriptor) => descriptor,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected temporal descriptor error: {error}"),
     };
     let temporal_error = match temporal.configure(
@@ -203,11 +221,15 @@ fn metalfx_descriptors_reject_zero_dimensions_without_runtime_creation() {
 #[test]
 fn metalfx_scaler_creation_is_runtime_gated() {
     let Some(device) = Device::system_default() else {
+        skipped("no default Metal device");
         return;
     };
     let spatial = match SpatialScalerDescriptor::new() {
         Ok(descriptor) => descriptor,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected spatial descriptor error: {error}"),
     };
     spatial
@@ -220,10 +242,16 @@ fn metalfx_scaler_creation_is_runtime_gated() {
             2160,
         )
         .expect("valid spatial configuration");
+    if !spatial.supports_device(&device) {
+        skipped("spatial scaler unsupported");
+    }
     if spatial.supports_device(&device) {
         let scaler = match spatial.new_scaler(&device) {
             Ok(scaler) => scaler,
-            Err(error) if error.kind() == ErrorKind::Unsupported => return,
+            Err(error) if error.kind() == ErrorKind::Unsupported => {
+                skipped(&error);
+                return;
+            }
             Err(error) => panic!("unexpected spatial scaler error: {error}"),
         };
         assert_ne!(scaler.output_texture_usage(), 0);
@@ -234,7 +262,10 @@ fn metalfx_scaler_creation_is_runtime_gated() {
 
     let temporal = match TemporalScalerDescriptor::new() {
         Ok(descriptor) => descriptor,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected temporal descriptor error: {error}"),
     };
     temporal
@@ -251,18 +282,30 @@ fn metalfx_scaler_creation_is_runtime_gated() {
         .expect("valid temporal configuration");
     match temporal.supported_input_content_min_scale(&device) {
         Ok(minimum) => assert!(minimum.is_finite() && minimum > 0.0),
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected temporal minimum-scale error: {error}"),
     }
     match temporal.supported_input_content_max_scale(&device) {
         Ok(maximum) => assert!(maximum.is_finite() && maximum > 0.0),
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected temporal maximum-scale error: {error}"),
+    }
+    if !temporal.supports_device(&device) {
+        skipped("temporal scaler unsupported");
     }
     if temporal.supports_device(&device) {
         let scaler = match temporal.new_scaler(&device) {
             Ok(scaler) => scaler,
-            Err(error) if error.kind() == ErrorKind::Unsupported => return,
+            Err(error) if error.kind() == ErrorKind::Unsupported => {
+                skipped(&error);
+                return;
+            }
             Err(error) => panic!("unexpected temporal scaler error: {error}"),
         };
         assert_ne!(scaler.output_texture_usage(), 0);
@@ -275,21 +318,27 @@ fn metalfx_scaler_creation_is_runtime_gated() {
 #[test]
 fn mtl4fx_temporal_scaler_is_runtime_gated() {
     let Some(device) = Device::system_default() else {
+        skipped("no default Metal device");
         return;
     };
     if !device
         .supports_family(metal_rust::metal::GPUFamily::GPUFamilyMetal4)
         .unwrap_or(false)
     {
+        skipped("Metal 4 GPU family unavailable");
         return;
     }
 
     let descriptor = match TemporalScalerDescriptor::new() {
         Ok(value) => value,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected temporal descriptor error: {error}"),
     };
     if !descriptor.supports_metal4_fx(&device) {
+        skipped("Metal 4 temporal scaler unsupported");
         return;
     }
     descriptor
@@ -309,7 +358,10 @@ fn mtl4fx_temporal_scaler_is_runtime_gated() {
         .expect("Metal 4 compiler");
     let scaler = match descriptor.new_mtl4_scaler(&device, &compiler) {
         Ok(value) => value,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected MTL4FX temporal scaler error: {error}"),
     };
     scaler
@@ -337,22 +389,28 @@ fn mtl4fx_temporal_scaler_is_runtime_gated() {
 #[test]
 fn mtl4fx_frame_interpolator_inherited_properties_are_runtime_gated() {
     let Some(device) = Device::system_default() else {
+        skipped("no default Metal device");
         return;
     };
     if !device
         .supports_family(metal_rust::metal::GPUFamily::GPUFamilyMetal4)
         .unwrap_or(false)
     {
+        skipped("Metal 4 GPU family unavailable");
         return;
     }
     let descriptor = match metal_rust::metal_fx::FrameInterpolatorDescriptor::new() {
         Ok(value) => value,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected frame interpolator descriptor error: {error}"),
     };
     if !metal_rust::metal_fx::FrameInterpolatorDescriptor::supports_metal4_fx(&device)
         .unwrap_or(false)
     {
+        skipped("Metal 4 frame interpolation unsupported");
         return;
     }
     descriptor.set_input_width(960).expect("valid input width");
@@ -382,7 +440,10 @@ fn mtl4fx_frame_interpolator_inherited_properties_are_runtime_gated() {
         .expect("Metal 4 compiler");
     let interpolator = match descriptor.new_frame_interpolator(&device, &compiler) {
         Ok(value) => value,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected MTL4FX frame interpolator error: {error}"),
     };
     interpolator
@@ -406,6 +467,7 @@ fn metal_layer_is_owned_and_configurable_without_a_device() {
         Ok(layer) => layer,
         Err(error) if error.kind() == ErrorKind::InvalidArgument => {
             assert!(error.message().contains("main thread"));
+            skipped(&error);
             return;
         }
         Err(error) => panic!("unexpected layer error: {error}"),
@@ -417,6 +479,7 @@ fn metal_layer_is_owned_and_configurable_without_a_device() {
 #[test]
 fn default_device_has_an_owned_name() {
     let Some(device) = Device::system_default() else {
+        skipped("no default Metal device");
         return;
     };
     assert!(!device.name().is_empty());
@@ -425,6 +488,7 @@ fn default_device_has_an_owned_name() {
 #[test]
 fn counter_count_is_checked_before_metal() {
     let Some(device) = Device::system_default() else {
+        skipped("no default Metal device");
         return;
     };
     let zero = device.new_timestamp_counter_heap(0).err().unwrap();
@@ -439,11 +503,12 @@ fn counter_count_is_checked_before_metal() {
 #[test]
 fn metal4_counter_heap_is_safe_when_available() {
     let Some(device) = Device::system_default() else {
+        skipped("no default Metal device");
         return;
     };
     match device.new_timestamp_counter_heap(2) {
         Ok(heap) => assert_eq!(heap.count(), 2),
-        Err(error) if error.kind() == ErrorKind::Unsupported => {}
+        Err(error) if error.kind() == ErrorKind::Unsupported => skipped(&error),
         Err(error) => panic!("unexpected Metal error: {error}"),
     }
 }
@@ -451,11 +516,15 @@ fn metal4_counter_heap_is_safe_when_available() {
 #[test]
 fn metal4_texture_readback_round_trip_when_available() {
     let Some(device) = Device::system_default() else {
+        skipped("no default Metal device");
         return;
     };
     let queue = match device.new_mtl4_command_queue() {
         Ok(queue) => queue,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected Metal 4 queue error: {error}"),
     };
     let texture_descriptor = TextureDescriptor::new_2d(
@@ -468,7 +537,10 @@ fn metal4_texture_readback_round_trip_when_available() {
     .expect("readable texture descriptor is valid");
     let texture = match device.new_texture(&texture_descriptor) {
         Ok(texture) => texture,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected readback texture error: {error}"),
     };
     let source = [1_u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
@@ -479,7 +551,10 @@ fn metal4_texture_readback_round_trip_when_available() {
         .expect("shared texture can be initialized");
     let buffer = match device.new_buffer(source.len(), ResourceOptions::SHARED) {
         Ok(buffer) => buffer,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected readback buffer error: {error}"),
     };
     let residency_descriptor = metal_rust::metal::ResidencySetDescriptor::new()
@@ -489,7 +564,10 @@ fn metal4_texture_readback_round_trip_when_available() {
         .expect("residency capacity is valid");
     let residency = match device.new_residency_set(&residency_descriptor) {
         Ok(residency) => residency,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected residency-set error: {error}"),
     };
     residency
@@ -507,7 +585,10 @@ fn metal4_texture_readback_round_trip_when_available() {
 
     let allocator = match device.new_mtl4_command_allocator() {
         Ok(allocator) => allocator,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected Metal 4 allocator error: {error}"),
     };
     let mut command_buffer = match device
@@ -515,7 +596,10 @@ fn metal4_texture_readback_round_trip_when_available() {
         .and_then(|buffer| buffer.begin(&allocator, None))
     {
         Ok(command_buffer) => command_buffer,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected Metal 4 command-buffer error: {error}"),
     };
     {
@@ -560,11 +644,15 @@ fn metal4_texture_readback_round_trip_when_available() {
 #[test]
 fn core_submission_smoke_when_available() {
     let Some(device) = Device::system_default() else {
+        skipped("no default Metal device");
         return;
     };
     let queue = match device.new_command_queue(Some(2)) {
         Ok(queue) => queue,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected queue error: {error}"),
     };
     queue.set_label(Some("metal-rust-safe-api-test"));
@@ -572,7 +660,10 @@ fn core_submission_smoke_when_available() {
 
     let buffer = match device.new_buffer(64, ResourceOptions::SHARED) {
         Ok(buffer) => buffer,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected buffer error: {error}"),
     };
     assert_eq!(buffer.length(), 64);
@@ -596,17 +687,26 @@ fn core_submission_smoke_when_available() {
 
     let destination = match device.new_buffer(64, ResourceOptions::SHARED) {
         Ok(buffer) => buffer,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected destination buffer error: {error}"),
     };
     let private_destination = match device.new_buffer(64, ResourceOptions::PRIVATE) {
         Ok(buffer) => buffer,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected private destination error: {error}"),
     };
     let mut command_buffer = match queue.command_buffer() {
         Ok(command_buffer) => command_buffer,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected command buffer error: {error}"),
     };
     let (completion_sender, completion_receiver) = std::sync::mpsc::channel();
@@ -618,7 +718,10 @@ fn core_submission_smoke_when_available() {
     let (readback, mismatched_readback) = {
         let blit = match command_buffer.blit_encoder() {
             Ok(blit) => blit,
-            Err(error) if error.kind() == ErrorKind::Unsupported => return,
+            Err(error) if error.kind() == ErrorKind::Unsupported => {
+                skipped(&error);
+                return;
+            }
             Err(error) => panic!("unexpected blit encoder error: {error}"),
         };
         blit.copy_buffer(&buffer, 4, &destination, 8, 4)
@@ -664,6 +767,7 @@ fn core_submission_smoke_when_available() {
 #[test]
 fn shader_pipeline_and_render_compute_encoders_smoke_when_available() {
     let Some(device) = Device::system_default() else {
+        skipped("no default Metal device");
         return;
     };
     let source = r#"
@@ -695,7 +799,10 @@ fn shader_pipeline_and_render_compute_encoders_smoke_when_available() {
     let library =
         match device.new_library_from_source(source, Some(&metal_rust::CompileOptions::strict())) {
             Ok(library) => library,
-            Err(error) if error.kind() == ErrorKind::Unsupported => return,
+            Err(error) if error.kind() == ErrorKind::Unsupported => {
+                skipped(&error);
+                return;
+            }
             Err(error) => panic!("unexpected shader compilation error: {error}"),
         };
     let compute_function = library
@@ -709,7 +816,10 @@ fn shader_pipeline_and_render_compute_encoders_smoke_when_available() {
         .expect("fragment function exists");
     let compute_pipeline = match device.new_compute_pipeline(&compute_function) {
         Ok(pipeline) => pipeline,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected compute pipeline error: {error}"),
     };
     let render_pipeline =
@@ -719,7 +829,10 @@ fn shader_pipeline_and_render_compute_encoders_smoke_when_available() {
             PixelFormat::BGRA8_UNORM,
         )) {
             Ok(pipeline) => pipeline,
-            Err(error) if error.kind() == ErrorKind::Unsupported => return,
+            Err(error) if error.kind() == ErrorKind::Unsupported => {
+                skipped(&error);
+                return;
+            }
             Err(error) => panic!("unexpected render pipeline error: {error}"),
         };
     assert!(compute_pipeline.max_total_threads_per_threadgroup() > 0);
@@ -734,22 +847,34 @@ fn shader_pipeline_and_render_compute_encoders_smoke_when_available() {
     .expect("render texture descriptor is valid");
     let texture = match device.new_texture(&texture_descriptor) {
         Ok(texture) => texture,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected texture error: {error}"),
     };
     let buffer = match device.new_buffer(16, ResourceOptions::SHARED) {
         Ok(buffer) => buffer,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected shader buffer error: {error}"),
     };
     let queue = match device.new_command_queue(None) {
         Ok(queue) => queue,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected shader queue error: {error}"),
     };
     let mut command_buffer = match queue.command_buffer() {
         Ok(command_buffer) => command_buffer,
-        Err(error) if error.kind() == ErrorKind::Unsupported => return,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected shader command buffer error: {error}"),
     };
     {
@@ -812,18 +937,32 @@ fn shader_pipeline_and_render_compute_encoders_smoke_when_available() {
 #[test]
 fn drawable_and_capture_paths_are_runtime_gated() {
     let Some(device) = Device::system_default() else {
+        skipped("no default Metal device");
         return;
     };
     let layer = match Layer::with_device(&device) {
         Ok(layer) => layer,
-        Err(error) if error.kind() == ErrorKind::InvalidArgument => return,
+        Err(error) if error.kind() == ErrorKind::InvalidArgument => {
+            skipped(&error);
+            return;
+        }
         Err(error) => panic!("unexpected layer error: {error}"),
     };
     layer.set_pixel_format(PixelFormat::BGRA8_UNORM);
-    if let Ok(drawable) = layer.next_drawable() {
+    let drawable = match layer.next_drawable() {
+        Ok(drawable) => drawable,
+        Err(error) => {
+            skipped(format!("drawable unavailable: {error}"));
+            return;
+        }
+    };
+    {
         let queue = match device.new_command_queue(None) {
             Ok(queue) => queue,
-            Err(error) if error.kind() == ErrorKind::Unsupported => return,
+            Err(error) if error.kind() == ErrorKind::Unsupported => {
+                skipped(&error);
+                return;
+            }
             Err(error) => panic!("unexpected drawable queue error: {error}"),
         };
         let mut command_buffer = queue.command_buffer().expect("drawable command buffer");
@@ -840,8 +979,1332 @@ fn drawable_and_capture_paths_are_runtime_gated() {
     ));
     match metal_rust::CaptureSession::start(&device, &path) {
         Ok(session) => session.finish(),
-        Err(error) if error.kind() == ErrorKind::Unsupported => {}
+        Err(error) if error.kind() == ErrorKind::Unsupported => skipped(&error),
         Err(error) => panic!("unexpected capture error: {error}"),
     }
     let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn metal4_render_clear_and_readback() {
+    use metal_rust::metal::{ResidencyAllocation, ResidencySetDescriptor};
+    use metal_rust::metal4::{BufferImageLayout, RenderPassDescriptor, TextureRegionSelection};
+    let device = Device::system_default().expect("default Metal device");
+    let queue = match device.new_mtl4_command_queue() {
+        Ok(queue) => queue,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
+        Err(error) => panic!("Metal 4 queue: {error}"),
+    };
+    let texture = device
+        .new_texture(
+            &TextureDescriptor::new_2d(
+                PixelFormat::RGBA8_UNORM,
+                4,
+                4,
+                ResourceOptions::SHARED,
+                TextureUsage::RENDER_TARGET,
+            )
+            .unwrap(),
+        )
+        .expect("render target");
+    let buffer = device
+        .new_buffer(64, ResourceOptions::SHARED)
+        .expect("readback buffer");
+    let residency = device
+        .new_residency_set(&ResidencySetDescriptor::new().unwrap())
+        .unwrap();
+    residency
+        .add_allocations(&[
+            ResidencyAllocation::Texture(&texture),
+            ResidencyAllocation::Buffer(&buffer),
+        ])
+        .unwrap();
+    residency.commit().unwrap();
+    queue.add_residency_set(&residency).unwrap();
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut commands = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    let pass = RenderPassDescriptor::new().unwrap();
+    pass.set_color_attachment(0, &texture, ClearColor::new(1.0, 0.0, 0.0, 1.0))
+        .unwrap();
+    commands.render_encoder(&pass, None).unwrap().end().unwrap();
+    queue
+        .submit(vec![commands.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut commands = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    let encoder = commands.compute_encoder().unwrap();
+    encoder
+        .copy_texture_to_buffer(
+            &texture,
+            TextureRegionSelection {
+                slice: 0,
+                level: 0,
+                region: Region::new_2d(0, 0, 4, 4),
+            },
+            &buffer,
+            BufferImageLayout {
+                offset: 0,
+                bytes_per_row: 16,
+                bytes_per_image: 64,
+            },
+            None,
+        )
+        .unwrap();
+    encoder.end().unwrap();
+    queue
+        .submit(vec![commands.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    for pixel in buffer.read(0, 64).unwrap().as_chunks::<4>().0 {
+        assert_eq!(*pixel, [255, 0, 0, 255]);
+    }
+}
+
+#[test]
+fn metalfx_spatial_constant_image_readback() {
+    let device = Device::system_default().expect("default Metal device");
+    let descriptor = match SpatialScalerDescriptor::new() {
+        Ok(value) => value,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
+        Err(error) => panic!("MetalFX descriptor: {error}"),
+    };
+    if !descriptor.supports_device(&device) {
+        skipped("spatial scaler unsupported on this device");
+        return;
+    }
+    descriptor
+        .configure(
+            PixelFormat::RGBA8_UNORM,
+            PixelFormat::RGBA8_UNORM,
+            64,
+            64,
+            128,
+            128,
+        )
+        .unwrap();
+    let scaler = descriptor.new_scaler(&device).unwrap();
+    let usage = TextureUsage::SHADER_READ
+        .union(TextureUsage::SHADER_WRITE)
+        .union(TextureUsage::RENDER_TARGET);
+    let input = device
+        .new_texture(
+            &TextureDescriptor::new_2d(
+                PixelFormat::RGBA8_UNORM,
+                64,
+                64,
+                ResourceOptions::SHARED,
+                usage,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let output = device
+        .new_texture(
+            &TextureDescriptor::new_2d(
+                PixelFormat::RGBA8_UNORM,
+                128,
+                128,
+                ResourceOptions::PRIVATE,
+                usage,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let pixels = [64_u8, 128, 192, 255].repeat(64 * 64 + 8);
+    input
+        .replace_region_2d(Region::new_2d(0, 0, 64, 64), 0, &pixels, 256)
+        .unwrap();
+    scaler.set_textures(Some(&input), Some(&output)).unwrap();
+    scaler.set_input_content_size(64, 64).unwrap();
+    let queue = device.new_command_queue(None).unwrap();
+    let mut commands = queue.command_buffer().unwrap();
+    scaler.encode(&mut commands);
+    let readback = {
+        let blit = commands.blit_encoder().unwrap();
+        let result = blit
+            .read_texture(&output, Region::new_2d(0, 0, 128, 128))
+            .unwrap();
+        blit.end_encoding();
+        result
+    };
+    let image = commands
+        .commit()
+        .wait()
+        .unwrap()
+        .resolve_texture(readback)
+        .unwrap();
+    let offset = 64 * image.bytes_per_row + 64 * 4;
+    for (actual, expected) in image.bytes[offset..offset + 4]
+        .iter()
+        .zip([64_u8, 128, 192, 255])
+    {
+        assert!(
+            actual.abs_diff(expected) <= 3,
+            "spatial scaler pixel {actual} differs from {expected}"
+        );
+    }
+}
+
+#[test]
+fn metal4_compute_argument_table_and_event_handoff() {
+    use metal_rust::metal::{ResidencyAllocation, ResidencySetDescriptor};
+    use metal_rust::metal4::ArgumentTableDescriptor;
+    let device = Device::system_default().expect("default Metal device");
+    let producer = device
+        .new_mtl4_command_queue()
+        .expect("Metal 4 producer queue");
+    let consumer = device
+        .new_mtl4_command_queue()
+        .expect("Metal 4 consumer queue");
+    let event = device.new_event().expect("GPU event");
+    let compiler = device
+        .new_mtl4_compiler(&metal_rust::metal4::CompilerDescriptor::new().unwrap())
+        .unwrap();
+    let library_desc = metal_rust::metal4::LibraryDescriptor::new().unwrap();
+    library_desc.set_source("#include <metal_stdlib>\nusing namespace metal; kernel void square(device uint *out [[buffer(0)]], uint i [[thread_position_in_grid]]) { out[i] = i * i; }").unwrap();
+    let library = compiler
+        .new_library(&library_desc)
+        .expect("compile compute shader");
+    let function = metal_rust::metal4::LibraryFunctionDescriptor::new().unwrap();
+    function.set_library(Some(&library)).unwrap();
+    function.set_name("square").unwrap();
+    let pipeline_desc = metal_rust::metal4::ComputePipelineDescriptor::new().unwrap();
+    pipeline_desc
+        .set_compute_function_descriptor(Some(&function.as_function_descriptor()))
+        .unwrap();
+    let pipeline = compiler
+        .new_compute_pipeline(&pipeline_desc, None, None)
+        .unwrap();
+    let source = device.new_buffer(64, ResourceOptions::SHARED).unwrap();
+    let output = device.new_buffer(64, ResourceOptions::SHARED).unwrap();
+    let residency = device
+        .new_residency_set(&ResidencySetDescriptor::new().unwrap())
+        .unwrap();
+    residency
+        .add_allocations(&[
+            ResidencyAllocation::Buffer(&source),
+            ResidencyAllocation::Buffer(&output),
+        ])
+        .unwrap();
+    residency.commit().unwrap();
+    producer.add_residency_set(&residency).unwrap();
+    consumer.add_residency_set(&residency).unwrap();
+    let mut table_desc = ArgumentTableDescriptor::new();
+    table_desc.set_max_buffer_bind_count(1).unwrap();
+    let table = device.new_mtl4_argument_table(&table_desc).unwrap();
+    table.set_buffer(&source, 0, 0).unwrap();
+    let alloc_a = device.new_mtl4_command_allocator().unwrap();
+    let mut a = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&alloc_a, None)
+        .unwrap();
+    let encoder = a.compute_encoder().unwrap();
+    encoder.set_compute_pipeline_state(&pipeline).unwrap();
+    encoder.set_argument_table(Some(&table)).unwrap();
+    encoder
+        .dispatch_threads(Size::new(16, 1, 1), Size::new(16, 1, 1))
+        .unwrap();
+    encoder.end().unwrap();
+    let pending = producer.submit(vec![a.end().unwrap()], None).unwrap();
+    producer.signal_event(&event, 1).unwrap();
+    consumer.wait_for_event(&event, 1).unwrap();
+    let alloc_b = device.new_mtl4_command_allocator().unwrap();
+    let mut b = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&alloc_b, None)
+        .unwrap();
+    let encoder = b.compute_encoder().unwrap();
+    encoder.copy_buffer(&source, 0..64, &output, 0).unwrap();
+    encoder.end().unwrap();
+    consumer
+        .submit(vec![b.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    pending.wait().unwrap();
+    let bytes = output.read(0, 64).unwrap();
+    for (i, word) in bytes.as_chunks::<4>().0.iter().enumerate() {
+        assert_eq!(u32::from_ne_bytes(*word), (i * i) as u32);
+    }
+}
+
+#[test]
+fn metal4fx_temporal_constant_image_readback() {
+    use metal_rust::metal::{ResidencyAllocation, ResidencySetDescriptor};
+    use metal_rust::metal4::{BufferImageLayout, TextureRegionSelection};
+    let device = Device::system_default().expect("default Metal device");
+    let desc = TemporalScalerDescriptor::new().unwrap();
+    if !desc.supports_metal4_fx(&device) {
+        skipped("Metal 4 temporal scaler unsupported");
+        return;
+    }
+    desc.configure(
+        PixelFormat::RGBA8_UNORM,
+        PixelFormat::PixelFormatR32Float,
+        PixelFormat::RG16_FLOAT,
+        PixelFormat::RGBA8_UNORM,
+        64,
+        64,
+        128,
+        128,
+    )
+    .unwrap();
+    desc.set_auto_exposure_enabled(true);
+    let compiler = device
+        .new_mtl4_compiler(&metal_rust::metal4::CompilerDescriptor::new().unwrap())
+        .unwrap();
+    let scaler = desc.new_mtl4_scaler(&device, &compiler).unwrap();
+    let usage = TextureUsage::SHADER_READ
+        .union(TextureUsage::SHADER_WRITE)
+        .union(TextureUsage::RENDER_TARGET);
+    let make = |format, width, height, storage| {
+        device
+            .new_texture(&TextureDescriptor::new_2d(format, width, height, storage, usage).unwrap())
+            .unwrap()
+    };
+    let color = make(PixelFormat::RGBA8_UNORM, 64, 64, ResourceOptions::SHARED);
+    let depth = make(
+        PixelFormat::PixelFormatR32Float,
+        64,
+        64,
+        ResourceOptions::SHARED,
+    );
+    let motion = make(PixelFormat::RG16_FLOAT, 64, 64, ResourceOptions::SHARED);
+    let output = make(PixelFormat::RGBA8_UNORM, 128, 128, ResourceOptions::PRIVATE);
+    color
+        .replace_region_2d(
+            Region::new_2d(0, 0, 64, 64),
+            0,
+            &[64_u8, 128, 192, 255].repeat(64 * 64 + 8),
+            256,
+        )
+        .unwrap();
+    depth
+        .replace_region_2d(
+            Region::new_2d(0, 0, 64, 64),
+            0,
+            &1.0_f32.to_ne_bytes().repeat(64 * 64 + 8),
+            256,
+        )
+        .unwrap();
+    motion
+        .replace_region_2d(
+            Region::new_2d(0, 0, 64, 64),
+            0,
+            &vec![0_u8; 64 * 64 * 4 + 32],
+            256,
+        )
+        .unwrap();
+    scaler.set_color_texture(Some(&color)).unwrap();
+    scaler.set_depth_texture(Some(&depth)).unwrap();
+    scaler.set_motion_texture(Some(&motion)).unwrap();
+    scaler.set_output_texture(Some(&output)).unwrap();
+    scaler.set_input_content_width(64).unwrap();
+    scaler.set_input_content_height(64).unwrap();
+    scaler.set_reset(true).unwrap();
+    let buffer = device
+        .new_buffer(128 * 128 * 4, ResourceOptions::SHARED)
+        .unwrap();
+    let residency = device
+        .new_residency_set(&ResidencySetDescriptor::new().unwrap())
+        .unwrap();
+    residency
+        .add_allocations(&[
+            ResidencyAllocation::Texture(&color),
+            ResidencyAllocation::Texture(&depth),
+            ResidencyAllocation::Texture(&motion),
+            ResidencyAllocation::Texture(&output),
+            ResidencyAllocation::Buffer(&buffer),
+        ])
+        .unwrap();
+    residency.commit().unwrap();
+    let queue = device.new_mtl4_command_queue().unwrap();
+    queue.add_residency_set(&residency).unwrap();
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut commands = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    scaler.encode_to_command_buffer(&mut commands).unwrap();
+    queue
+        .submit(vec![commands.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut commands = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    let encoder = commands.compute_encoder().unwrap();
+    encoder
+        .copy_texture_to_buffer(
+            &output,
+            TextureRegionSelection {
+                slice: 0,
+                level: 0,
+                region: Region::new_2d(0, 0, 128, 128),
+            },
+            &buffer,
+            BufferImageLayout {
+                offset: 0,
+                bytes_per_row: 512,
+                bytes_per_image: 65536,
+            },
+            None,
+        )
+        .unwrap();
+    encoder.end().unwrap();
+    queue
+        .submit(vec![commands.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    let pixels = buffer.read(0, 65536).unwrap();
+    let pixel = &pixels[(64 * 128 + 64) * 4..][..4];
+    for (actual, expected) in pixel.iter().zip([64_u8, 128, 192, 255]) {
+        assert!(actual.abs_diff(expected) <= 15, "{pixel:?}");
+    }
+    // Change the input after a completed frame, preserve temporal history,
+    // then verify the output converges to the new image.
+    color
+        .replace_region_2d(
+            Region::new_2d(0, 0, 64, 64),
+            0,
+            &[192_u8, 64, 96, 255].repeat(64 * 64 + 8),
+            256,
+        )
+        .unwrap();
+    scaler.set_reset(false).unwrap();
+    for _ in 0..8 {
+        let allocator = device.new_mtl4_command_allocator().unwrap();
+        let mut cmd = device
+            .new_mtl4_command_buffer()
+            .unwrap()
+            .begin(&allocator, None)
+            .unwrap();
+        scaler.encode_to_command_buffer(&mut cmd).unwrap();
+        queue
+            .submit(vec![cmd.end().unwrap()], None)
+            .unwrap()
+            .wait()
+            .unwrap();
+    }
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut cmd = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    let encoder = cmd.compute_encoder().unwrap();
+    encoder
+        .copy_texture_to_buffer(
+            &output,
+            TextureRegionSelection {
+                slice: 0,
+                level: 0,
+                region: Region::new_2d(0, 0, 128, 128),
+            },
+            &buffer,
+            BufferImageLayout {
+                offset: 0,
+                bytes_per_row: 512,
+                bytes_per_image: 65536,
+            },
+            None,
+        )
+        .unwrap();
+    encoder.end().unwrap();
+    queue
+        .submit(vec![cmd.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    let pixels = buffer.read(0, 65536).unwrap();
+    let pixel = &pixels[(64 * 128 + 64) * 4..][..4];
+    for (actual, expected) in pixel.iter().zip([192_u8, 64, 96, 255]) {
+        assert!(actual.abs_diff(expected) <= 20, "changed frame: {pixel:?}");
+    }
+}
+
+#[test]
+fn metal4fx_interpolator_static_frames_readback() {
+    use metal_rust::metal::{ResidencyAllocation, ResidencySetDescriptor};
+    use metal_rust::metal_fx::FrameInterpolatorDescriptor;
+    use metal_rust::metal4::{BufferImageLayout, TextureRegionSelection};
+    let device = Device::system_default().expect("default Metal device");
+    if !FrameInterpolatorDescriptor::supports_metal4_fx(&device).unwrap() {
+        skipped("Metal 4 frame interpolation unsupported");
+        return;
+    }
+    let desc = FrameInterpolatorDescriptor::new().unwrap();
+    desc.set_input_width(64).unwrap();
+    desc.set_input_height(64).unwrap();
+    desc.set_output_width(128).unwrap();
+    desc.set_output_height(128).unwrap();
+    desc.set_color_texture_format(PixelFormat::RGBA8_UNORM)
+        .unwrap();
+    desc.set_output_texture_format(PixelFormat::RGBA8_UNORM)
+        .unwrap();
+    desc.set_depth_texture_format(PixelFormat::PixelFormatR32Float)
+        .unwrap();
+    desc.set_motion_texture_format(PixelFormat::RG16_FLOAT)
+        .unwrap();
+    let compiler = device
+        .new_mtl4_compiler(&metal_rust::metal4::CompilerDescriptor::new().unwrap())
+        .unwrap();
+    let fx = desc.new_frame_interpolator(&device, &compiler).unwrap();
+    let usage = TextureUsage::SHADER_READ
+        .union(TextureUsage::SHADER_WRITE)
+        .union(TextureUsage::RENDER_TARGET);
+    let make = |fmt, w, h, storage| {
+        device
+            .new_texture(&TextureDescriptor::new_2d(fmt, w, h, storage, usage).unwrap())
+            .unwrap()
+    };
+    let color = make(PixelFormat::RGBA8_UNORM, 128, 128, ResourceOptions::SHARED);
+    let depth = make(
+        PixelFormat::PixelFormatR32Float,
+        64,
+        64,
+        ResourceOptions::SHARED,
+    );
+    let motion = make(PixelFormat::RG16_FLOAT, 64, 64, ResourceOptions::SHARED);
+    let output = make(PixelFormat::RGBA8_UNORM, 128, 128, ResourceOptions::PRIVATE);
+    color
+        .replace_region_2d(
+            Region::new_2d(0, 0, 128, 128),
+            0,
+            &[64_u8, 128, 192, 255].repeat(128 * 128 + 8),
+            512,
+        )
+        .unwrap();
+    depth
+        .replace_region_2d(
+            Region::new_2d(0, 0, 64, 64),
+            0,
+            &1.0_f32.to_ne_bytes().repeat(64 * 64 + 8),
+            256,
+        )
+        .unwrap();
+    motion
+        .replace_region_2d(
+            Region::new_2d(0, 0, 64, 64),
+            0,
+            &vec![0_u8; 64 * 64 * 4 + 32],
+            256,
+        )
+        .unwrap();
+    fx.set_color_texture(Some(&color)).unwrap();
+    fx.set_prev_color_texture(Some(&color)).unwrap();
+    fx.set_depth_texture(Some(&depth)).unwrap();
+    fx.set_motion_texture(Some(&motion)).unwrap();
+    fx.set_output_texture(Some(&output)).unwrap();
+    fx.set_delta_time(1.0 / 60.0).unwrap();
+    fx.set_near_plane(0.1).unwrap();
+    fx.set_far_plane(100.0).unwrap();
+    fx.set_field_of_view(60.0).unwrap();
+    fx.set_aspect_ratio(1.0).unwrap();
+    let buffer = device.new_buffer(65536, ResourceOptions::SHARED).unwrap();
+    let residency = device
+        .new_residency_set(&ResidencySetDescriptor::new().unwrap())
+        .unwrap();
+    residency
+        .add_allocations(&[
+            ResidencyAllocation::Texture(&color),
+            ResidencyAllocation::Texture(&depth),
+            ResidencyAllocation::Texture(&motion),
+            ResidencyAllocation::Texture(&output),
+            ResidencyAllocation::Buffer(&buffer),
+        ])
+        .unwrap();
+    residency.commit().unwrap();
+    let queue = device.new_mtl4_command_queue().unwrap();
+    queue.add_residency_set(&residency).unwrap();
+    for reset in [true, false] {
+        fx.set_should_reset_history(reset).unwrap();
+        let allocator = device.new_mtl4_command_allocator().unwrap();
+        let mut cmd = device
+            .new_mtl4_command_buffer()
+            .unwrap()
+            .begin(&allocator, None)
+            .unwrap();
+        fx.encode_to_command_buffer(&mut cmd).unwrap();
+        queue
+            .submit(vec![cmd.end().unwrap()], None)
+            .unwrap()
+            .wait()
+            .unwrap();
+    }
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut cmd = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    let encoder = cmd.compute_encoder().unwrap();
+    encoder
+        .copy_texture_to_buffer(
+            &output,
+            TextureRegionSelection {
+                slice: 0,
+                level: 0,
+                region: Region::new_2d(0, 0, 128, 128),
+            },
+            &buffer,
+            BufferImageLayout {
+                offset: 0,
+                bytes_per_row: 512,
+                bytes_per_image: 65536,
+            },
+            None,
+        )
+        .unwrap();
+    encoder.end().unwrap();
+    queue
+        .submit(vec![cmd.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    let bytes = buffer.read(0, 65536).unwrap();
+    let pixel = &bytes[(64 * 128 + 64) * 4..][..4];
+    for (actual, expected) in pixel.iter().zip([64_u8, 128, 192, 255]) {
+        assert!(actual.abs_diff(expected) <= 25, "{pixel:?}");
+    }
+}
+
+#[test]
+fn metal4fx_denoised_creation() {
+    use metal_rust::metal_fx::TemporalDenoisedScalerDescriptor;
+    let device = Device::system_default().expect("default Metal device");
+    if !TemporalDenoisedScalerDescriptor::supports_metal4_fx(&device).unwrap() {
+        skipped("Metal 4 temporal denoised scaler unsupported");
+        return;
+    }
+    let desc = TemporalDenoisedScalerDescriptor::new().unwrap();
+    desc.set_input_width(64).unwrap();
+    desc.set_input_height(64).unwrap();
+    desc.set_output_width(128).unwrap();
+    desc.set_output_height(128).unwrap();
+    desc.set_color_texture_format(PixelFormat::RGBA16_FLOAT)
+        .unwrap();
+    desc.set_depth_texture_format(PixelFormat::PixelFormatR32Float)
+        .unwrap();
+    desc.set_motion_texture_format(PixelFormat::RG16_FLOAT)
+        .unwrap();
+    desc.set_diffuse_albedo_texture_format(PixelFormat::RGBA8_UNORM)
+        .unwrap();
+    desc.set_specular_albedo_texture_format(PixelFormat::RGBA8_UNORM)
+        .unwrap();
+    desc.set_normal_texture_format(PixelFormat::RGBA16_FLOAT)
+        .unwrap();
+    desc.set_roughness_texture_format(PixelFormat::R16_FLOAT)
+        .unwrap();
+    desc.set_output_texture_format(PixelFormat::RGBA16_FLOAT)
+        .unwrap();
+    desc.set_auto_exposure_enabled(true).unwrap();
+    let compiler = device
+        .new_mtl4_compiler(&metal_rust::metal4::CompilerDescriptor::new().unwrap())
+        .unwrap();
+    let scaler = desc
+        .new_temporal_denoised_scaler(&device, &compiler)
+        .unwrap();
+    scaler.set_pre_exposure(1.0).unwrap();
+}
+
+#[test]
+fn metal4fx_denoised_constant_image_readback() {
+    use metal_rust::metal::{ResidencyAllocation, ResidencySetDescriptor};
+    use metal_rust::metal_fx::TemporalDenoisedScalerDescriptor;
+    use metal_rust::metal4::{BufferImageLayout, TextureRegionSelection};
+    let device = Device::system_default().expect("default Metal device");
+    if !TemporalDenoisedScalerDescriptor::supports_metal4_fx(&device).unwrap() {
+        skipped("Metal 4 temporal denoised scaler unsupported");
+        return;
+    }
+    let desc = TemporalDenoisedScalerDescriptor::new().unwrap();
+    desc.set_input_width(64).unwrap();
+    desc.set_input_height(64).unwrap();
+    desc.set_output_width(128).unwrap();
+    desc.set_output_height(128).unwrap();
+    desc.set_color_texture_format(PixelFormat::RGBA16_FLOAT)
+        .unwrap();
+    desc.set_output_texture_format(PixelFormat::RGBA16_FLOAT)
+        .unwrap();
+    desc.set_depth_texture_format(PixelFormat::PixelFormatR32Float)
+        .unwrap();
+    desc.set_motion_texture_format(PixelFormat::RG16_FLOAT)
+        .unwrap();
+    desc.set_diffuse_albedo_texture_format(PixelFormat::RGBA8_UNORM)
+        .unwrap();
+    desc.set_specular_albedo_texture_format(PixelFormat::RGBA8_UNORM)
+        .unwrap();
+    desc.set_normal_texture_format(PixelFormat::RGBA16_FLOAT)
+        .unwrap();
+    desc.set_roughness_texture_format(PixelFormat::R16_FLOAT)
+        .unwrap();
+    desc.set_auto_exposure_enabled(true).unwrap();
+    let compiler = device
+        .new_mtl4_compiler(&metal_rust::metal4::CompilerDescriptor::new().unwrap())
+        .unwrap();
+    let fx = desc
+        .new_temporal_denoised_scaler(&device, &compiler)
+        .unwrap();
+    let usage = TextureUsage::SHADER_READ
+        .union(TextureUsage::SHADER_WRITE)
+        .union(TextureUsage::RENDER_TARGET);
+    let make = |fmt, w, h, storage| {
+        device
+            .new_texture(&TextureDescriptor::new_2d(fmt, w, h, storage, usage).unwrap())
+            .unwrap()
+    };
+    let color = make(PixelFormat::RGBA16_FLOAT, 64, 64, ResourceOptions::SHARED);
+    let depth = make(
+        PixelFormat::PixelFormatR32Float,
+        64,
+        64,
+        ResourceOptions::SHARED,
+    );
+    let motion = make(PixelFormat::RG16_FLOAT, 64, 64, ResourceOptions::SHARED);
+    let albedo = make(PixelFormat::RGBA8_UNORM, 64, 64, ResourceOptions::SHARED);
+    let normal = make(PixelFormat::RGBA16_FLOAT, 64, 64, ResourceOptions::SHARED);
+    let rough = make(PixelFormat::R16_FLOAT, 64, 64, ResourceOptions::SHARED);
+    let output = make(
+        PixelFormat::RGBA16_FLOAT,
+        128,
+        128,
+        ResourceOptions::PRIVATE,
+    );
+    let half_color = [0_u8, 0x38, 0, 0x38, 0, 0x38, 0, 0x3c];
+    let half_normal = [0_u8, 0, 0, 0, 0, 0x3c, 0, 0x3c];
+    let upload = |texture: &metal_rust::Texture, bytes: Vec<u8>, row| {
+        texture
+            .replace_region_2d(Region::new_2d(0, 0, 64, 64), 0, &bytes, row)
+            .unwrap()
+    };
+    upload(&color, half_color.repeat(64 * 64 + 8), 512);
+    upload(&normal, half_normal.repeat(64 * 64 + 8), 512);
+    upload(&depth, 1.0_f32.to_ne_bytes().repeat(64 * 64 + 8), 256);
+    upload(&motion, vec![0; 64 * 64 * 4 + 32], 256);
+    upload(&albedo, [128_u8, 128, 128, 255].repeat(64 * 64 + 8), 256);
+    upload(&rough, [0_u8, 0x38].repeat(64 * 64 + 8), 128);
+    fx.set_color_texture(Some(&color)).unwrap();
+    fx.set_depth_texture(Some(&depth)).unwrap();
+    fx.set_motion_texture(Some(&motion)).unwrap();
+    fx.set_diffuse_albedo_texture(Some(&albedo)).unwrap();
+    fx.set_specular_albedo_texture(Some(&albedo)).unwrap();
+    fx.set_normal_texture(Some(&normal)).unwrap();
+    fx.set_roughness_texture(Some(&rough)).unwrap();
+    fx.set_output_texture(Some(&output)).unwrap();
+    fx.set_pre_exposure(1.0).unwrap();
+    fx.set_should_reset_history(true).unwrap();
+    let buffer = device
+        .new_buffer(128 * 128 * 8, ResourceOptions::SHARED)
+        .unwrap();
+    let residency = device
+        .new_residency_set(&ResidencySetDescriptor::new().unwrap())
+        .unwrap();
+    residency
+        .add_allocations(&[
+            ResidencyAllocation::Texture(&color),
+            ResidencyAllocation::Texture(&depth),
+            ResidencyAllocation::Texture(&motion),
+            ResidencyAllocation::Texture(&albedo),
+            ResidencyAllocation::Texture(&normal),
+            ResidencyAllocation::Texture(&rough),
+            ResidencyAllocation::Texture(&output),
+            ResidencyAllocation::Buffer(&buffer),
+        ])
+        .unwrap();
+    residency.commit().unwrap();
+    let queue = device.new_mtl4_command_queue().unwrap();
+    queue.add_residency_set(&residency).unwrap();
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut cmd = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    fx.encode_to_command_buffer(&mut cmd).unwrap();
+    queue
+        .submit(vec![cmd.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut cmd = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    let enc = cmd.compute_encoder().unwrap();
+    enc.copy_texture_to_buffer(
+        &output,
+        TextureRegionSelection {
+            slice: 0,
+            level: 0,
+            region: Region::new_2d(0, 0, 128, 128),
+        },
+        &buffer,
+        BufferImageLayout {
+            offset: 0,
+            bytes_per_row: 1024,
+            bytes_per_image: 131072,
+        },
+        None,
+    )
+    .unwrap();
+    enc.end().unwrap();
+    queue
+        .submit(vec![cmd.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    let bytes = buffer.read(0, 131072).unwrap();
+    let offset = (64 * 128 + 64) * 8;
+    let components = bytes[offset..offset + 8]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|v| u16::from_ne_bytes(*v))
+        .collect::<Vec<_>>();
+    assert!(
+        // Positive binary16 values preserve their numeric order. The input is
+        // 0.5 (0x3800); allow approximately 0.44..0.625 for denoiser variance.
+        components[..3]
+            .iter()
+            .all(|v| (0x3700..=0x3900).contains(v)),
+        "{components:?}"
+    );
+    assert_eq!(components[3], 0x3c00);
+
+    // Deterministic high-frequency noise with mean 0.5 and variance 0.0625.
+    let mut noisy = Vec::with_capacity((64 * 64 + 8) * 8);
+    for y in 0..64 {
+        for x in 0..64 {
+            let value: u16 = if (x + y) % 2 == 0 { 0x3400 } else { 0x3a00 };
+            for component in [value, value, value, 0x3c00] {
+                noisy.extend_from_slice(&component.to_ne_bytes());
+            }
+        }
+    }
+    noisy.extend_from_slice(&[0; 64]);
+    upload(&color, noisy, 512);
+    for frame in 0..8 {
+        fx.set_should_reset_history(frame == 0).unwrap();
+        let allocator = device.new_mtl4_command_allocator().unwrap();
+        let mut cmd = device
+            .new_mtl4_command_buffer()
+            .unwrap()
+            .begin(&allocator, None)
+            .unwrap();
+        fx.encode_to_command_buffer(&mut cmd).unwrap();
+        queue
+            .submit(vec![cmd.end().unwrap()], None)
+            .unwrap()
+            .wait()
+            .unwrap();
+    }
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut cmd = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    let enc = cmd.compute_encoder().unwrap();
+    enc.copy_texture_to_buffer(
+        &output,
+        TextureRegionSelection {
+            slice: 0,
+            level: 0,
+            region: Region::new_2d(0, 0, 128, 128),
+        },
+        &buffer,
+        BufferImageLayout {
+            offset: 0,
+            bytes_per_row: 1024,
+            bytes_per_image: 131072,
+        },
+        None,
+    )
+    .unwrap();
+    enc.end().unwrap();
+    queue
+        .submit(vec![cmd.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    let pixels = buffer.read(0, 131072).unwrap();
+    let mut total = 0.0_f64;
+    let mut squared = 0.0_f64;
+    let mut count = 0_u32;
+    for y in 24..104 {
+        for x in 24..104 {
+            let offset = (y * 128 + x) * 8;
+            let bits = u16::from_ne_bytes([pixels[offset], pixels[offset + 1]]);
+            let exponent = ((bits >> 10) & 31) as i32;
+            assert_eq!(bits >> 15, 0, "negative denoiser output");
+            assert!(
+                (1..31).contains(&exponent),
+                "non-finite or subnormal denoiser output"
+            );
+            let value = (1.0 + f64::from(bits & 1023) / 1024.0) * 2_f64.powi(exponent - 15);
+            total += value;
+            squared += value * value;
+            count += 1;
+        }
+    }
+    let mean = total / f64::from(count);
+    let variance = squared / f64::from(count) - mean * mean;
+    assert!(
+        (0.35..0.65).contains(&mean),
+        "noise mean {mean}, variance {variance}"
+    );
+    assert!(
+        variance < 0.0625,
+        "denoiser did not reduce input variance: {variance}"
+    );
+}
+
+#[test]
+fn metal4fx_spatial_constant_image_readback() {
+    use metal_rust::metal::{ResidencyAllocation, ResidencySetDescriptor};
+    use metal_rust::metal4::{BufferImageLayout, TextureRegionSelection};
+    let device = Device::system_default().unwrap();
+    let desc = SpatialScalerDescriptor::new().unwrap();
+    if !desc.supports_metal4_fx(&device) {
+        skipped("Metal 4 spatial scaler unsupported");
+        return;
+    }
+    desc.configure(
+        PixelFormat::RGBA8_UNORM,
+        PixelFormat::RGBA8_UNORM,
+        64,
+        64,
+        128,
+        128,
+    )
+    .unwrap();
+    let compiler = device
+        .new_mtl4_compiler(&metal_rust::metal4::CompilerDescriptor::new().unwrap())
+        .unwrap();
+    let fx = desc.new_mtl4_scaler(&device, &compiler).unwrap();
+    let usage = TextureUsage::SHADER_READ
+        .union(TextureUsage::SHADER_WRITE)
+        .union(TextureUsage::RENDER_TARGET);
+    let input = device
+        .new_texture(
+            &TextureDescriptor::new_2d(
+                PixelFormat::RGBA8_UNORM,
+                64,
+                64,
+                ResourceOptions::SHARED,
+                usage,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let output = device
+        .new_texture(
+            &TextureDescriptor::new_2d(
+                PixelFormat::RGBA8_UNORM,
+                128,
+                128,
+                ResourceOptions::PRIVATE,
+                usage,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    input
+        .replace_region_2d(
+            Region::new_2d(0, 0, 64, 64),
+            0,
+            &[64_u8, 128, 192, 255].repeat(64 * 64 + 8),
+            256,
+        )
+        .unwrap();
+    fx.set_color_texture(Some(&input)).unwrap();
+    fx.set_output_texture(Some(&output)).unwrap();
+    fx.set_input_content_width(64).unwrap();
+    fx.set_input_content_height(64).unwrap();
+    let buffer = device.new_buffer(65536, ResourceOptions::SHARED).unwrap();
+    let residency = device
+        .new_residency_set(&ResidencySetDescriptor::new().unwrap())
+        .unwrap();
+    residency
+        .add_allocations(&[
+            ResidencyAllocation::Texture(&input),
+            ResidencyAllocation::Texture(&output),
+            ResidencyAllocation::Buffer(&buffer),
+        ])
+        .unwrap();
+    residency.commit().unwrap();
+    let queue = device.new_mtl4_command_queue().unwrap();
+    queue.add_residency_set(&residency).unwrap();
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut cmd = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    fx.encode_to_command_buffer(&mut cmd).unwrap();
+    queue
+        .submit(vec![cmd.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut cmd = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    let enc = cmd.compute_encoder().unwrap();
+    enc.copy_texture_to_buffer(
+        &output,
+        TextureRegionSelection {
+            slice: 0,
+            level: 0,
+            region: Region::new_2d(0, 0, 128, 128),
+        },
+        &buffer,
+        BufferImageLayout {
+            offset: 0,
+            bytes_per_row: 512,
+            bytes_per_image: 65536,
+        },
+        None,
+    )
+    .unwrap();
+    enc.end().unwrap();
+    queue
+        .submit(vec![cmd.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    let bytes = buffer.read(0, 65536).unwrap();
+    let pixel = &bytes[(64 * 128 + 64) * 4..][..4];
+    for (actual, expected) in pixel.iter().zip([64_u8, 128, 192, 255]) {
+        assert!(actual.abs_diff(expected) <= 3, "{pixel:?}");
+    }
+}
+
+#[test]
+fn metal4_compiler_render_triangle_readback() {
+    use metal_rust::metal::{ResidencyAllocation, ResidencySetDescriptor};
+    use metal_rust::metal4::{
+        BufferImageLayout, CompilerDescriptor, LibraryDescriptor, LibraryFunctionDescriptor,
+        RenderPassDescriptor, RenderPipelineBuildDescriptor, RenderPipelineDescriptor,
+        TextureRegionSelection,
+    };
+    let device = Device::system_default().expect("default Metal device");
+    let compiler = device
+        .new_mtl4_compiler(&CompilerDescriptor::new().unwrap())
+        .expect("Metal 4 compiler");
+    let library_desc = LibraryDescriptor::new().unwrap();
+    library_desc.set_source("#include <metal_stdlib>\nusing namespace metal; vertex float4 vertex_main(uint i [[vertex_id]]) { constexpr float2 p[] = { float2(-1,-1), float2(3,-1), float2(-1,3) }; return float4(p[i],0,1); } fragment float4 fragment_main() { return float4(0,1,0,1); }").unwrap();
+    let library = compiler
+        .new_library(&library_desc)
+        .expect("Metal 4 library compilation");
+    let vertex = LibraryFunctionDescriptor::new().unwrap();
+    vertex.set_library(Some(&library)).unwrap();
+    vertex.set_name("vertex_main").unwrap();
+    let fragment = LibraryFunctionDescriptor::new().unwrap();
+    fragment.set_library(Some(&library)).unwrap();
+    fragment.set_name("fragment_main").unwrap();
+    let desc = RenderPipelineDescriptor::new().unwrap();
+    desc.set_vertex_function_descriptor(Some(&vertex.as_function_descriptor()))
+        .unwrap();
+    desc.set_fragment_function_descriptor(Some(&fragment.as_function_descriptor()))
+        .unwrap();
+    desc.color_attachments()
+        .unwrap()
+        .unwrap()
+        .attachment(0)
+        .unwrap()
+        .unwrap()
+        .set_pixel_format(PixelFormat::RGBA8_UNORM)
+        .unwrap();
+    let pipeline = compiler
+        .new_render_pipeline(RenderPipelineBuildDescriptor::Render(&desc), None, None)
+        .expect("Metal 4 render pipeline");
+    let texture = device
+        .new_texture(
+            &TextureDescriptor::new_2d(
+                PixelFormat::RGBA8_UNORM,
+                4,
+                4,
+                ResourceOptions::SHARED,
+                TextureUsage::RENDER_TARGET,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let buffer = device.new_buffer(64, ResourceOptions::SHARED).unwrap();
+    let residency = device
+        .new_residency_set(&ResidencySetDescriptor::new().unwrap())
+        .unwrap();
+    residency
+        .add_allocations(&[
+            ResidencyAllocation::Texture(&texture),
+            ResidencyAllocation::Buffer(&buffer),
+        ])
+        .unwrap();
+    residency.commit().unwrap();
+    let queue = device.new_mtl4_command_queue().unwrap();
+    queue.add_residency_set(&residency).unwrap();
+    let pass = RenderPassDescriptor::new().unwrap();
+    pass.set_color_attachment(0, &texture, ClearColor::new(0.0, 0.0, 0.0, 1.0))
+        .unwrap();
+    let alloc = device.new_mtl4_command_allocator().unwrap();
+    let mut cmd = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&alloc, None)
+        .unwrap();
+    let enc = cmd.render_encoder(&pass, None).unwrap();
+    enc.set_render_pipeline_state(&pipeline).unwrap();
+    enc.set_viewport(metal_rust::Viewport::new(0.0, 0.0, 4.0, 4.0, 0.0, 1.0))
+        .unwrap();
+    enc.draw_primitives(metal_rust::PrimitiveType::Triangle, 0, 3)
+        .unwrap();
+    enc.end().unwrap();
+    queue
+        .submit(vec![cmd.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    let alloc = device.new_mtl4_command_allocator().unwrap();
+    let mut cmd = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&alloc, None)
+        .unwrap();
+    let enc = cmd.compute_encoder().unwrap();
+    enc.copy_texture_to_buffer(
+        &texture,
+        TextureRegionSelection {
+            slice: 0,
+            level: 0,
+            region: Region::new_2d(0, 0, 4, 4),
+        },
+        &buffer,
+        BufferImageLayout {
+            offset: 0,
+            bytes_per_row: 16,
+            bytes_per_image: 64,
+        },
+        None,
+    )
+    .unwrap();
+    enc.end().unwrap();
+    queue
+        .submit(vec![cmd.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    for pixel in buffer.read(0, 64).unwrap().as_chunks::<4>().0 {
+        assert_eq!(*pixel, [0, 255, 0, 255]);
+    }
+}
+
+#[test]
+fn metal4_compute_texture_argument_table_readback() {
+    use metal_rust::metal::{ResidencyAllocation, ResidencySetDescriptor};
+    use metal_rust::metal4::{
+        ArgumentTableDescriptor, BufferImageLayout, CompilerDescriptor, ComputePipelineDescriptor,
+        LibraryDescriptor, LibraryFunctionDescriptor, TextureRegionSelection,
+    };
+    let device = Device::system_default().expect("default Metal device");
+    let compiler = device
+        .new_mtl4_compiler(&CompilerDescriptor::new().unwrap())
+        .expect("Metal 4 compiler");
+    let lib_desc = LibraryDescriptor::new().unwrap();
+    lib_desc.set_source("#include <metal_stdlib>\nusing namespace metal; kernel void invert(texture2d<float, access::read> source [[texture(0)]], texture2d<float, access::write> dest [[texture(1)]], uint2 p [[thread_position_in_grid]]) { float4 c=source.read(p); dest.write(float4(1.0-c.rgb,c.a),p); }").unwrap();
+    let library = compiler.new_library(&lib_desc).unwrap();
+    let function = LibraryFunctionDescriptor::new().unwrap();
+    function.set_library(Some(&library)).unwrap();
+    function.set_name("invert").unwrap();
+    let desc = ComputePipelineDescriptor::new().unwrap();
+    desc.set_compute_function_descriptor(Some(&function.as_function_descriptor()))
+        .unwrap();
+    let pipeline = compiler.new_compute_pipeline(&desc, None, None).unwrap();
+    let source = device
+        .new_texture(
+            &TextureDescriptor::new_2d(
+                PixelFormat::RGBA8_UNORM,
+                4,
+                4,
+                ResourceOptions::SHARED,
+                TextureUsage::SHADER_READ,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let dest = device
+        .new_texture(
+            &TextureDescriptor::new_2d(
+                PixelFormat::RGBA8_UNORM,
+                4,
+                4,
+                ResourceOptions::PRIVATE,
+                TextureUsage::SHADER_WRITE,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let input: Vec<u8> = (0..16_u8)
+        .flat_map(|i| [i * 10, i * 5, i * 3, 255])
+        .chain([0; 32])
+        .collect();
+    source
+        .replace_region_2d(Region::new_2d(0, 0, 4, 4), 0, &input, 16)
+        .unwrap();
+    let readback = device.new_buffer(64, ResourceOptions::SHARED).unwrap();
+    let residency = device
+        .new_residency_set(&ResidencySetDescriptor::new().unwrap())
+        .unwrap();
+    residency
+        .add_allocations(&[
+            ResidencyAllocation::Texture(&source),
+            ResidencyAllocation::Texture(&dest),
+            ResidencyAllocation::Buffer(&readback),
+        ])
+        .unwrap();
+    residency.commit().unwrap();
+    let queue = device.new_mtl4_command_queue().unwrap();
+    queue.add_residency_set(&residency).unwrap();
+    let mut table_desc = ArgumentTableDescriptor::new();
+    table_desc.set_max_texture_bind_count(2).unwrap();
+    let table = device.new_mtl4_argument_table(&table_desc).unwrap();
+    table.set_texture(&source, 0).unwrap();
+    table.set_texture(&dest, 1).unwrap();
+    let alloc = device.new_mtl4_command_allocator().unwrap();
+    let mut commands = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&alloc, None)
+        .unwrap();
+    let enc = commands.compute_encoder().unwrap();
+    enc.set_compute_pipeline_state(&pipeline).unwrap();
+    enc.set_argument_table(Some(&table)).unwrap();
+    enc.dispatch_threads(Size::new(4, 4, 1), Size::new(4, 4, 1))
+        .unwrap();
+    enc.end().unwrap();
+    queue
+        .submit(vec![commands.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    let alloc = device.new_mtl4_command_allocator().unwrap();
+    let mut commands = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&alloc, None)
+        .unwrap();
+    let enc = commands.compute_encoder().unwrap();
+    enc.copy_texture_to_buffer(
+        &dest,
+        TextureRegionSelection {
+            slice: 0,
+            level: 0,
+            region: Region::new_2d(0, 0, 4, 4),
+        },
+        &readback,
+        BufferImageLayout {
+            offset: 0,
+            bytes_per_row: 16,
+            bytes_per_image: 64,
+        },
+        None,
+    )
+    .unwrap();
+    enc.end().unwrap();
+    queue
+        .submit(vec![commands.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    for (i, pixel) in readback
+        .read(0, 64)
+        .unwrap()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .enumerate()
+    {
+        let i = i as u8;
+        assert_eq!(*pixel, [255 - i * 10, 255 - i * 5, 255 - i * 3, 255]);
+    }
+}
+
+#[test]
+fn metal4_fence_orders_compute_encoder_blits() {
+    use metal_rust::metal::{ResidencyAllocation, ResidencySetDescriptor, Stages};
+    let device = Device::system_default().expect("default Metal device");
+    let queue = match device.new_mtl4_command_queue() {
+        Ok(queue) => queue,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            skipped(&error);
+            return;
+        }
+        Err(error) => panic!("Metal 4 queue: {error}"),
+    };
+    let source = device.new_buffer(1024, ResourceOptions::SHARED).unwrap();
+    let output = device.new_buffer(1024, ResourceOptions::SHARED).unwrap();
+    output.write(0, &[0; 1024]).unwrap();
+    let residency = device
+        .new_residency_set(&ResidencySetDescriptor::new().unwrap())
+        .unwrap();
+    residency
+        .add_allocations(&[
+            ResidencyAllocation::Buffer(&source),
+            ResidencyAllocation::Buffer(&output),
+        ])
+        .unwrap();
+    residency.commit().unwrap();
+    queue.add_residency_set(&residency).unwrap();
+    let fence = device.new_fence().unwrap();
+    let allocator = device.new_mtl4_command_allocator().unwrap();
+    let mut commands = device
+        .new_mtl4_command_buffer()
+        .unwrap()
+        .begin(&allocator, None)
+        .unwrap();
+    let first = commands.compute_encoder().unwrap();
+    first.fill_buffer(&source, 0..1024, 0x5a).unwrap();
+    first.update_fence(&fence, Stages::StageBlit).unwrap();
+    first.end().unwrap();
+    let second = commands.compute_encoder().unwrap();
+    second.wait_for_fence(&fence, Stages::StageBlit).unwrap();
+    second.copy_buffer(&source, 0..1024, &output, 0).unwrap();
+    second.end().unwrap();
+    queue
+        .submit(vec![commands.end().unwrap()], None)
+        .unwrap()
+        .wait()
+        .unwrap();
+    assert_eq!(output.read(0, 1024).unwrap(), vec![0x5a; 1024]);
 }
