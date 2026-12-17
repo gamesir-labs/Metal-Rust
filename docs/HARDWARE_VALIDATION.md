@@ -17,14 +17,21 @@ MTL_DEBUG_LAYER=1 python3 scripts/hardware-report.py \
   --output "$CARGO_TARGET_DIR/hardware-report.json"
 ```
 
-Add `--window` to display a small test window and require the drawable's
-`addPresentedHandler` callback with a nonzero `presentedTime`. This option needs
-a graphical session and records a failure when the frame is skipped or the
-callback times out. The non-window drawable smoke test verifies GPU completion
+Add `--window` to display a test window, capture the screen, check for the
+rendered clear color, and separately check the drawable's
+`addPresentedHandler` callback and `presentedTime`. Screen pixels and the
+callback time are separate evidence: a captured frame with zero `presentedTime`
+is recorded as visible pixels passed and timestamp failed. This option needs a
+graphical session. The non-window drawable smoke test verifies GPU completion
 and the presentation call, not on-screen presentation. The standalone
 `tools/metal4-window-smoke/NativeReference.swift` is a native AppKit/Metal
-control for diagnosing that distinction; it can also fail in the same session.
-Neither program creates a GPU trace.
+control for diagnosing that distinction. Neither program creates a GPU trace.
+On the current Apple M6/macOS 27.2.1 session, the screen capture contains the
+expected Metal 4 clear color (12,190 sampled pixels), while all 595 presented
+callbacks report `presentedTime == 0`. A native AppKit/legacy Metal control also
+captured the expected color but reported zero for all 39 callbacks. The image
+evidence confirms visible output; the presented-time behavior remains failed
+and unresolved on this OS/session.
 
 MetalFX tests cover spatial and temporal scaling, interpolation and temporal
 denoising with numerical readback. The temporal test changes the input while

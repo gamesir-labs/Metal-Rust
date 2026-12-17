@@ -8,23 +8,28 @@ final class Reference: NSObject, NSApplicationDelegate {
     var layer: CAMetalLayer!
     var queue: MTLCommandQueue!
     var count = 0
+    var presentedCount = 0
+    var lastPresentedTime: CFTimeInterval = 0
+    var drawableID: Int = 0
     func applicationDidFinishLaunching(_ notification: Notification) {
         queue = device.makeCommandQueue()!
         window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 128, height: 128), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Metal native presentation control"
+        window.setFrameOrigin(NSPoint(x: 200, y: 200))
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 128, height: 128))
         layer = CAMetalLayer()
         layer.device = device
         layer.pixelFormat = .bgra8Unorm
+        view.wantsLayer = true
         layer.frame = view.bounds
         layer.drawableSize = CGSize(width: 128, height: 128)
         view.layer = layer
-        view.wantsLayer = true
         window.contentView = view
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        window.orderFrontRegardless()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.draw() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { fputs("native presentation callback timed out\n", stderr); exit(1) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { self.finish() }
     }
     func draw() {
         guard let drawable = layer.nextDrawable(), let command = queue.makeCommandBuffer() else { fputs("drawable unavailable\n", stderr); exit(1) }
@@ -35,12 +40,23 @@ final class Reference: NSObject, NSApplicationDelegate {
         desc.colorAttachments[0].clearColor = MTLClearColor(red: 0.1, green: 0.6, blue: 0.3, alpha: 1.0)
         command.makeRenderCommandEncoder(descriptor: desc)!.endEncoding()
         drawable.addPresentedHandler { presented in
-            if presented.presentedTime > 0 { print("native drawable presented at \(presented.presentedTime)"); exit(0) }
+            self.presentedCount += 1
+            self.lastPresentedTime = presented.presentedTime
+            self.drawableID = presented.drawableID
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.draw() }
         }
         command.present(drawable)
         command.commit()
         count += 1
+    }
+    func finish() {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        task.arguments = ["-x", "/tmp/metal-native-reference.png"]
+        try? task.run()
+        task.waitUntilExit()
+        print("native frames=\(count) callbacks=\(presentedCount) presentedTime=\(lastPresentedTime) drawableID=\(drawableID) visible=\(window.isVisible) capture=/tmp/metal-native-reference.png")
+        exit(0)
     }
 }
 let app = NSApplication.shared
