@@ -48,7 +48,20 @@ EXERCISED = {
     'metal_fx::TemporalDenoisedScalerDescriptor::new_temporal_denoised_scaler': 'metal4fx_denoised_constant_image_readback',
     'metal4_fx::SpatialScaler::encode_to_command_buffer': 'metal4fx_spatial_constant_image_readback',
     'metal4_fx::TemporalScaler::encode_to_command_buffer': 'metal4fx_temporal_constant_image_readback',
-    'metal4_fx::FrameInterpolator::encode_to_command_buffer': 'metal4fx_interpolator_static_frames_readback',
+    'metal4_fx::FrameInterpolator::encode_to_command_buffer': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_color_texture': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_prev_color_texture': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_depth_texture': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_motion_texture': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_motion_vector_scale_x': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_motion_vector_scale_y': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_delta_time': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_near_plane': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_far_plane': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_field_of_view': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_aspect_ratio': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_output_texture': 'metal4fx_interpolator_motion_frame_readback',
+    'metal_fx::FrameInterpolatorBase::set_should_reset_history': 'metal4fx_interpolator_motion_frame_readback',
     'metal_fx::FrameInterpolatorDescriptor::scaler': 'metal4fx_interpolator_static_frames_readback',
     'metal_fx::FrameInterpolatorDescriptor::set_scaler': 'metal4fx_interpolator_static_frames_readback',
     'metal4_fx::TemporalDenoisedScaler::encode_to_command_buffer': 'metal4fx_denoised_constant_image_readback',
@@ -117,10 +130,15 @@ def main():
         proc = run('cargo', 'test', '--test', 'safe_api', name, '--', '--exact', '--nocapture')
         reasons = [line.split('HARDWARE_SKIP:', 1)[1].strip()
                    for line in proc.stdout.splitlines() if 'HARDWARE_SKIP:' in line]
+        partial_reasons = [line.split('HARDWARE_PARTIAL:', 1)[1].strip()
+                           for line in proc.stdout.splitlines() if 'HARDWARE_PARTIAL:' in line]
         # Cargo exits successfully even when a filter selects zero tests.
         passed = '1 passed; 0 failed' in proc.stdout
         if proc.returncode or not passed:
             status = 'failed'
+        elif partial_reasons:
+            status = 'partial'
+            reasons = partial_reasons
         elif reasons and any('HARDWARE_PASS:' in line for line in proc.stdout.splitlines()):
             status = 'passed_with_fallback'
         else:
