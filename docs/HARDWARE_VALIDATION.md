@@ -14,8 +14,12 @@ Use an output directory and Cargo target directory on the desired volume:
 ```sh
 export CARGO_TARGET_DIR=/path/to/metal-rust-test-target
 MTL_DEBUG_LAYER=1 python3 scripts/hardware-report.py \
-  --output "$CARGO_TARGET_DIR/hardware-report.json"
+  --output "$CARGO_TARGET_DIR/hardware-report.json" \
+  --timeout 60
 ```
+
+`--timeout` applies to each Cargo and window-smoke subprocess. The selected
+value is stored in the JSON report; values below one second are rejected.
 
 Add `--window` to display a test window, capture the screen, check for the
 rendered clear color, and separately check the drawable's
