@@ -13,7 +13,10 @@ use winit::window::{Window, WindowId};
 const WINDOW_TITLE: &str = "Metal 4 presentation verification";
 
 enum UserEvent {
-    Presented(Result<f64, String>),
+    Presented {
+        id: usize,
+        time: Result<f64, String>,
+    },
     CaptureWindow,
 }
 
@@ -51,10 +54,14 @@ impl App {
         let queue = device.new_mtl4_command_queue()?;
         queue.add_residency_set(&layer.residency_set()?)?;
         let drawable = layer.next_drawable()?;
+        let drawable_id = drawable.drawable_id()?;
         let proxy = self.proxy.clone();
         drawable.on_presented(move |drawable| {
-            let result = drawable.presented_time().map_err(|error| error.to_string());
-            let _ = proxy.send_event(UserEvent::Presented(result));
+            let time = drawable.presented_time().map_err(|error| error.to_string());
+            let _ = proxy.send_event(UserEvent::Presented {
+                id: drawable_id,
+                time,
+            });
         })?;
 
         let pass = RenderPassDescriptor::new()?;
@@ -98,18 +105,19 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
-            UserEvent::Presented(Ok(time)) => {
+            UserEvent::Presented { id, time: Ok(time) } => {
                 self.presented_callbacks += 1;
-                println!("presented callback time={time:.9}");
+                println!("presented callback id={id} time={time:.9}");
                 if time.is_finite() && time > 0.0 {
                     self.last_presented_time = Some(time);
-                } else {
-                    self.render_pending = true;
                 }
             }
-            UserEvent::Presented(Err(error)) => {
+            UserEvent::Presented {
+                id,
+                time: Err(error),
+            } => {
                 eprintln!("presented callback failed: {error}");
-                self.render_pending = true;
+                eprintln!("drawable id={id}");
             }
             UserEvent::CaptureWindow => {
                 if let Err(error) = std::process::Command::new("/usr/bin/swift")
@@ -169,7 +177,7 @@ impl ApplicationHandler<UserEvent> for App {
                 event_loop.exit();
             }
             event_loop.set_control_flow(ControlFlow::WaitUntil(
-                Instant::now() + Duration::from_millis(50),
+                Instant::now() + Duration::from_millis(100),
             ));
         } else {
             event_loop.set_control_flow(ControlFlow::WaitUntil(self.deadline));
