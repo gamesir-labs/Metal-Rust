@@ -932,6 +932,11 @@ fn shader_pipeline_and_render_compute_encoders_smoke_when_available() {
     assert_eq!((image.width, image.height), (4, 4));
     assert!(image.bytes_per_row >= 16);
     assert_eq!(&image.bytes[..4], &[0, 0, 255, 255]);
+    assert_eq!(
+        buffer.read(0, 4).expect("compute result is readable"),
+        42_u32.to_ne_bytes(),
+        "legacy Metal compute dispatch must execute the kernel"
+    );
 }
 
 #[test]
