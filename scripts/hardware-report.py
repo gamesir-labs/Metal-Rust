@@ -80,8 +80,13 @@ def main():
         reasons = [line.split('HARDWARE_SKIP:', 1)[1].strip()
                    for line in proc.stdout.splitlines() if 'HARDWARE_SKIP:' in line]
         # Cargo exits successfully even when a filter selects zero tests.
-        status = ('failed' if proc.returncode or '1 passed; 0 failed' not in proc.stdout
-                  else ('skipped_or_partial' if reasons else 'passed'))
+        passed = '1 passed; 0 failed' in proc.stdout
+        if proc.returncode or not passed:
+            status = 'failed'
+        elif reasons and any('HARDWARE_PASS:' in line for line in proc.stdout.splitlines()):
+            status = 'passed_with_fallback'
+        else:
+            status = 'skipped' if reasons else 'passed'
         results.append({'test': name, 'status': status, 'reasons': reasons, 'output': proc.stdout})
         print(f'{status}: {name}' + (f' ({"; ".join(reasons)})' if reasons else ''), flush=True)
     capture = next((result for result in results if result['test'] == 'capture_session_is_runtime_gated'), None)
@@ -113,8 +118,21 @@ def main():
                         'status': 'passed' if pixels_visible else 'failed',
                         'reasons': [] if pixels_visible else ['window capture did not contain expected color'],
                         'output': output})
-        results.append({'test': 'metal4_window_presented_time', 'status': status, 'reasons': reasons, 'output': output})
-        print(f'{status}: metal4_window_presented_time; screen pixels visible={pixels_visible}', flush=True)
+        time_passed = any('presented callback id=' in line
+                          and float(line.rsplit('time=', 1)[1]) > 0
+                          for line in output.splitlines()
+                          if 'presented callback id=' in line and 'time=' in line)
+        presentation_status = ('passed' if time_passed else
+                               'partial' if pixels_visible else 'failed')
+        presentation_reasons = []
+        if not time_passed:
+            presentation_reasons.append(
+                'drawable presentedTime was zero despite the presented callback'
+                + ('; expected pixels were visible in the captured window' if pixels_visible else '')
+            )
+        results.append({'test': 'metal4_window_presented_time', 'status': presentation_status,
+                        'reasons': presentation_reasons, 'output': output})
+        print(f'{presentation_status}: metal4_window_presented_time; screen pixels visible={pixels_visible}', flush=True)
     def system(*cmd):
         return run(*cmd).stdout.strip()
     report = {'timestamp_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
