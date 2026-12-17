@@ -45,10 +45,19 @@ Additional presentation diagnostics on the same host:
   also with a zero final timestamp.
 - Native Metal single-frame `presentAtTime(CACurrentMediaTime() + 0.25)` produced
   one callback for drawable ID 0 with a zero timestamp.
+- Calling `MTLDrawable.present()` directly from a native Swift control produced
+  one callback and a zero timestamp, matching command-buffer presentation.
+- Toggling `CAMetalLayer.displaySyncEnabled` both on and off in native Swift and
+  Metal-Rust window smokes left the result unchanged: expected pixels were
+  visible and `presentedTime` was zero. The Rust smoke also verifies
+  `Layer::with_device` and its pixel-format round trip on the main thread.
 
 These results rule out continuous submission rate and the Rust FFI timestamp
-selector/type as the sole cause. The timestamp remains unresolved at the
-window-server/driver/runtime boundary on this host.
+selector/type, presentation entry point, display synchronization flag, and
+continuous submission rate as the sole cause. The timestamp remains unresolved
+at the window-server/driver/runtime boundary on this host. The native Swift
+control accepts `--drawable-present`, `--display-sync-on`, and
+`--display-sync-off` for reproducing these comparisons.
 
 The main-thread window smoke also creates a `CAMetalLayer` with no device,
 checks its initial device state and configures its pixel format before setting

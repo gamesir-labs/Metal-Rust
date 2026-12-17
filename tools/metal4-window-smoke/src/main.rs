@@ -12,6 +12,16 @@ use winit::window::{Window, WindowId};
 
 const WINDOW_TITLE: &str = "Metal 4 presentation verification";
 
+fn display_sync_override() -> Option<bool> {
+    if std::env::args().any(|argument| argument == "--display-sync-on") {
+        Some(true)
+    } else if std::env::args().any(|argument| argument == "--display-sync-off") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 enum UserEvent {
     Presented {
         id: usize,
@@ -34,11 +44,25 @@ impl App {
     fn attach(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let window = self.window.as_ref().ok_or("window missing")?;
         let device = Device::system_default().ok_or("no Metal device")?;
+        let configured_layer = Layer::with_device(&device)?;
+        if configured_layer.device().is_none() {
+            return Err("CAMetalLayer::with_device did not retain the rendering device".into());
+        }
+        configured_layer.set_pixel_format(PixelFormat::BGRA8_UNORM);
+        if configured_layer.pixel_format() != PixelFormat::BGRA8_UNORM {
+            return Err("CAMetalLayer::with_device pixel-format round trip failed".into());
+        }
+        println!("main-thread CAMetalLayer::with_device and pixel-format round trip passed");
+        drop(configured_layer);
         let layer = Layer::new()?;
         if layer.device().is_some() {
             return Err("new CAMetalLayer unexpectedly has a Metal device".into());
         }
         layer.set_pixel_format(PixelFormat::BGRA8_UNORM);
+        if let Some(value) = display_sync_override() {
+            layer.set_display_sync_enabled(value);
+        }
+        println!("Metal-Rust CAMetalLayer displaySyncEnabled={}", layer.display_sync_enabled());
         println!("main-thread CAMetalLayer::new and pixel-format configuration passed");
         layer.set_device(Some(&device));
         layer.set_drawable_size(640.0, 480.0)?;
