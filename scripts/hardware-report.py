@@ -36,6 +36,8 @@ EXERCISED = {
     'metal4_fx::SpatialScaler::encode_to_command_buffer': 'metal4fx_spatial_constant_image_readback',
     'metal4_fx::TemporalScaler::encode_to_command_buffer': 'metal4fx_temporal_constant_image_readback',
     'metal4_fx::FrameInterpolator::encode_to_command_buffer': 'metal4fx_interpolator_static_frames_readback',
+    'metal_fx::FrameInterpolatorDescriptor::scaler': 'metal4fx_interpolator_static_frames_readback',
+    'metal_fx::FrameInterpolatorDescriptor::set_scaler': 'metal4fx_interpolator_static_frames_readback',
     'metal4_fx::TemporalDenoisedScaler::encode_to_command_buffer': 'metal4fx_denoised_constant_image_readback',
     'metal4::Compiler::new_library': 'metal4_compiler_render_triangle_readback',
     'metal4::LibraryDescriptor::set_source': 'metal4_compiler_render_triangle_readback',

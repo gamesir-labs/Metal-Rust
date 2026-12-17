@@ -1516,7 +1516,7 @@ fn metal4fx_temporal_constant_image_readback() {
 #[test]
 fn metal4fx_interpolator_static_frames_readback() {
     use metal_rust::metal::{ResidencyAllocation, ResidencySetDescriptor};
-    use metal_rust::metal_fx::FrameInterpolatorDescriptor;
+    use metal_rust::metal_fx::{FrameInterpolatorDescriptor, TemporalScalerDescriptor};
     use metal_rust::metal4::{BufferImageLayout, TextureRegionSelection};
     let device = Device::system_default().expect("default Metal device");
     if !FrameInterpolatorDescriptor::supports_metal4_fx(&device).unwrap() {
@@ -1539,6 +1539,27 @@ fn metal4fx_interpolator_static_frames_readback() {
     let compiler = device
         .new_mtl4_compiler(&metal_rust::metal4::CompilerDescriptor::new().unwrap())
         .unwrap();
+    let scaler_desc = TemporalScalerDescriptor::new().unwrap();
+    if !scaler_desc.supports_metal4_fx(&device) {
+        skipped("Metal 4 temporal scaler required for interpolator scaler association");
+        return;
+    }
+    scaler_desc
+        .configure(
+            PixelFormat::RGBA8_UNORM,
+            PixelFormat::PixelFormatR32Float,
+            PixelFormat::RG16_FLOAT,
+            PixelFormat::RGBA8_UNORM,
+            64,
+            64,
+            128,
+            128,
+        )
+        .unwrap();
+    let temporal_scaler = scaler_desc.new_mtl4_scaler(&device, &compiler).unwrap();
+    let scaler_view = temporal_scaler.as_frame_interpolatable_scaler();
+    desc.set_scaler(Some(&scaler_view)).unwrap();
+    assert!(desc.scaler().unwrap().is_some());
     let fx = desc.new_frame_interpolator(&device, &compiler).unwrap();
     let usage = TextureUsage::SHADER_READ
         .union(TextureUsage::SHADER_WRITE)
