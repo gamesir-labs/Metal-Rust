@@ -6,7 +6,7 @@ resolver = "2"
 version = "1.0.1"
 edition = "2024"
 license = "Apache-2.0"
-rust-version = "1.91"
+rust-version = "1.87"
 repository = "https://github.com/gamesir-labs/Metal-Rust"
 documentation = "https://docs.rs/metal-rust"
 

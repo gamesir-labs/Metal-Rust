@@ -232,12 +232,12 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::RedrawRequested => {
-                if self.layer.is_none()
-                    && let Err(error) = self.attach()
-                {
-                    eprintln!("presentation setup failed: {error}");
-                    event_loop.exit();
-                    return;
+                if self.layer.is_none() {
+                    if let Err(error) = self.attach() {
+                        eprintln!("presentation setup failed: {error}");
+                        event_loop.exit();
+                        return;
+                    }
                 }
                 self.render_pending = true;
             }

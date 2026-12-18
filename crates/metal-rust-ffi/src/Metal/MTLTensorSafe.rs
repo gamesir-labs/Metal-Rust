@@ -939,10 +939,10 @@ fn validate_strides(
             "tensor dimensions and strides must have the same rank",
         ));
     }
-    if let Some(&first) = strides.as_slice().first()
-        && first != 1
-    {
-        return Err(Error::invalid_argument("tensor first stride must be one"));
+    if let Some(&first) = strides.as_slice().first() {
+        if first != 1 {
+            return Err(Error::invalid_argument("tensor first stride must be one"));
+        }
     }
     for index in 1..strides.rank() {
         let minimum = strides.as_slice()[index - 1]

@@ -748,12 +748,12 @@ impl<'a> RenderCommandEncoder<'a> {
                 "sampler binding index must be below 16",
             ));
         }
-        if let Some((min, max)) = lod_clamp
-            && (!min.is_finite() || !max.is_finite() || min < 0.0 || min > max)
-        {
-            return Err(Error::invalid_argument(
-                "sampler LOD clamps must be finite, non-negative, and ordered",
-            ));
+        if let Some((min, max)) = lod_clamp {
+            if !min.is_finite() || !max.is_finite() || min < 0.0 || min > max {
+                return Err(Error::invalid_argument(
+                    "sampler LOD clamps must be finite, non-negative, and ordered",
+                ));
+            }
         }
         if !self.inner.respondsToSelector(selector) {
             return Err(Error::unsupported(unavailable));
