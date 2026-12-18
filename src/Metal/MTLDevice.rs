@@ -18,6 +18,18 @@ impl Device {
         Self { inner }
     }
 
+    /// Returns the audited implementation wrapper for a backend integration.
+    ///
+    /// This hidden bridge keeps the safe facade from exposing Objective-C
+    /// objects. The returned FFI wrapper remains `!Send + !Sync`; extracting
+    /// or using its native object still requires the FFI crate's unsafe
+    /// interop accessor and its documented safety contract.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn __private_ffi_device(&self) -> &metal_rust_ffi::Device {
+        &self.inner
+    }
+
     /// Returns the preferred system Metal device, if one is available.
     #[must_use]
     pub fn system_default() -> Option<Self> {

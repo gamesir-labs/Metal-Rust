@@ -3,7 +3,7 @@ members = [".", "crates/metal-rust-ffi"]
 resolver = "2"
 
 [workspace.package]
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.91"
@@ -47,7 +47,7 @@ publish = ["crates-io"]
 workspace = true
 
 [dependencies]
-metal-rust-ffi = { version = "=1.0.0", path = "crates/metal-rust-ffi" }
+metal-rust-ffi = { version = "=1.0.1", path = "crates/metal-rust-ffi" }
 raw-window-handle = "0.6.2"
 
 [dev-dependencies]

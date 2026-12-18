@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1 - Unreleased
+
+- Add a hidden backend bridge from the safe device wrapper to its audited FFI
+  wrapper for integrations such as wgpu-hal. Native object extraction remains
+  unsafe and the facade wrapper remains `!Send + !Sync`.
+
 ## 1.0.0 - 2026-08-02
 
 - Expose canonical safe APIs for all 5,226 declarations in the pinned
