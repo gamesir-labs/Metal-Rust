@@ -340,18 +340,18 @@ impl AccelerationStructurePassSampleBufferAttachmentDescriptorArray {
         attachment: Option<&AccelerationStructurePassSampleBufferAttachmentDescriptor>,
     ) -> Result<(), Error> {
         checked_attachment_index(index)?;
-        if let Some(attachment) = attachment
-            && let Some(sample_buffer) = attachment.sample_buffer()?
-        {
-            let sample_count = sample_buffer.sample_count()?;
-            for sample_index in [
-                attachment.start_of_encoder_sample_index()?,
-                attachment.end_of_encoder_sample_index()?,
-            ] {
-                if sample_index != usize::MAX && sample_index >= sample_count {
-                    return Err(Error::invalid_argument(
-                        "acceleration-pass counter sample index is out of bounds",
-                    ));
+        if let Some(attachment) = attachment {
+            if let Some(sample_buffer) = attachment.sample_buffer()? {
+                let sample_count = sample_buffer.sample_count()?;
+                for sample_index in [
+                    attachment.start_of_encoder_sample_index()?,
+                    attachment.end_of_encoder_sample_index()?,
+                ] {
+                    if sample_index != usize::MAX && sample_index >= sample_count {
+                        return Err(Error::invalid_argument(
+                            "acceleration-pass counter sample index is out of bounds",
+                        ));
+                    }
                 }
             }
         }

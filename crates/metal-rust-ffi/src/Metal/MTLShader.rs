@@ -1726,12 +1726,13 @@ impl CompileOptions {
         &self,
         macros: Option<&HashMap<String, String>>,
     ) -> Result<(), Error> {
-        if let Some(macros) = macros
-            && macros
+        if let Some(macros) = macros {
+            if macros
                 .iter()
                 .any(|(key, value)| key.is_empty() || key.contains('\0') || value.contains('\0'))
-        {
-            return Err(Error::invalid_argument("preprocessor macro is invalid"));
+            {
+                return Err(Error::invalid_argument("preprocessor macro is invalid"));
+            }
         }
         if !self.inner.respondsToSelector(sel!(setPreprocessorMacros:)) {
             return Err(Error::unsupported(

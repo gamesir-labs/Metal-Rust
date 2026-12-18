@@ -2967,10 +2967,14 @@ impl CompletedCommandBuffers {
                 .ok_or_else(|| Error::invalid_argument("counter readback size overflows"))?,
         )?;
         let values = bytes
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .map(|chunk| u64::from_ne_bytes(*chunk))
+            .chunks_exact(8)
+            .map(|chunk| {
+                u64::from_ne_bytes(
+                    chunk
+                        .try_into()
+                        .expect("chunks_exact yields eight-byte counter values"),
+                )
+            })
             .collect();
         Ok((readback.heap, values))
     }

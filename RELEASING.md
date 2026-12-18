@@ -53,7 +53,7 @@ The manual `Publish crates.io release` GitHub workflow runs only on the
 organization's `self-macOS-runner`. It uses the protected `crates-io`
 environment and the `CARGO_RELEASE_TOKEN` secret. It does not install or switch
 Rust toolchains: the runner's active Rust and Cargo versions must be in the
-declared range `>=1.91.0, <2.0.0`, and rustfmt, Clippy, Xcode, the macOS SDK, and
+declared range `>=1.87.0, <2.0.0`, and rustfmt, Clippy, Xcode, the macOS SDK, and
 a supported host architecture must all be present.
 
 The workflow validates that the requested annotated tag points at the checked

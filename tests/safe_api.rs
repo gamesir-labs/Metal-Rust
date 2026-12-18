@@ -7,6 +7,20 @@ use metal_rust::{
 };
 use static_assertions::assert_not_impl_any;
 
+fn byte_chunks<const N: usize>(bytes: &[u8]) -> impl Iterator<Item = &[u8; N]> {
+    bytes
+        .chunks_exact(N)
+        .map(|chunk| chunk.try_into().expect("chunks_exact returns full chunks"))
+}
+
+fn byte_chunks_mut<const N: usize>(bytes: &mut [u8]) -> impl Iterator<Item = &mut [u8; N]> {
+    bytes.chunks_exact_mut(N).map(|chunk| {
+        chunk
+            .try_into()
+            .expect("chunks_exact_mut returns full chunks")
+    })
+}
+
 fn skipped(reason: impl std::fmt::Display) {
     eprintln!("HARDWARE_SKIP: {reason}");
 }
@@ -1139,7 +1153,8 @@ fn metal4_render_clear_and_readback() {
         .unwrap()
         .wait()
         .unwrap();
-    for pixel in buffer.read(0, 64).unwrap().as_chunks::<4>().0 {
+    let pixels = buffer.read(0, 64).unwrap();
+    for pixel in byte_chunks::<4>(&pixels) {
         assert_eq!(*pixel, [255, 0, 0, 255]);
     }
 }
@@ -1421,7 +1436,7 @@ fn metal4_compute_argument_table_and_event_handoff() {
         .unwrap();
     pending.wait().unwrap();
     let bytes = output.read(0, 64).unwrap();
-    for (i, word) in bytes.as_chunks::<4>().0.iter().enumerate() {
+    for (i, word) in byte_chunks::<4>(&bytes).enumerate() {
         assert_eq!(u32::from_ne_bytes(*word), (i * i) as u32);
     }
 }
@@ -1607,7 +1622,7 @@ fn metal4_cross_queue_compute_to_indirect_render() {
         .wait()
         .unwrap();
     let pixels = readback.read(0, 64).unwrap();
-    for pixel in pixels.as_chunks::<4>().0 {
+    for pixel in byte_chunks::<4>(&pixels) {
         assert_eq!(*pixel, [0, 255, 0, 255]);
     }
     eprintln!(
@@ -2051,7 +2066,7 @@ fn metal4fx_interpolator_motion_frame_readback() {
 
     fn moving_bar(left: usize) -> Vec<u8> {
         let mut bytes = vec![0_u8; 64 * 64 * 4];
-        for pixel in bytes.as_chunks_mut::<4>().0 {
+        for pixel in byte_chunks_mut::<4>(&mut bytes) {
             pixel[3] = 255;
         }
         for y in 24..40 {
@@ -2370,10 +2385,7 @@ fn metal4fx_interpolator_motion_frame_readback() {
     } else {
         Some(bright_x.iter().sum::<usize>() as f64 / bright_x.len() as f64)
     };
-    let visible_pixels = pixels
-        .as_chunks::<4>()
-        .0
-        .iter()
+    let visible_pixels = byte_chunks::<4>(&pixels)
         .filter(|pixel| pixel[0] > 128)
         .count();
     assert!(visible_pixels > 100, "interpolator output is blank");
@@ -2577,10 +2589,7 @@ fn metal4fx_denoised_constant_image_readback() {
         .unwrap();
     let bytes = buffer.read(0, 131072).unwrap();
     let offset = (64 * 128 + 64) * 8;
-    let components = bytes[offset..offset + 8]
-        .as_chunks::<2>()
-        .0
-        .iter()
+    let components = byte_chunks::<2>(&bytes[offset..offset + 8])
         .map(|v| u16::from_ne_bytes(*v))
         .collect::<Vec<_>>();
     assert!(
@@ -3091,14 +3100,8 @@ fn metal4_compiler_render_triangle_readback() {
         .unwrap()
         .wait()
         .unwrap();
-    for (index, pixel) in buffer
-        .read(0, 64)
-        .unwrap()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .enumerate()
-    {
+    let pixels = buffer.read(0, 64).unwrap();
+    for (index, pixel) in byte_chunks::<4>(&pixels).enumerate() {
         let x = index % 4;
         let expected = if x == 0 {
             [0, 255, 0, 255]
@@ -3294,14 +3297,8 @@ fn metal4_depth_test_keeps_nearest_fragment() {
         .wait()
         .unwrap();
 
-    for (index, pixel) in readback
-        .read(0, 64)
-        .unwrap()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .enumerate()
-    {
+    let pixels = readback.read(0, 64).unwrap();
+    for (index, pixel) in byte_chunks::<4>(&pixels).enumerate() {
         assert_eq!(*pixel, [0, 255, 0, 255], "pixel {}", index);
     }
 }
@@ -3530,14 +3527,8 @@ fn metal4_stencil_test_uses_attachment_and_reference_value() {
         .wait()
         .unwrap();
 
-    for (index, pixel) in readback
-        .read(0, 64)
-        .unwrap()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .enumerate()
-    {
+    let pixels = readback.read(0, 64).unwrap();
+    for (index, pixel) in byte_chunks::<4>(&pixels).enumerate() {
         assert_eq!(*pixel, [0, 255, 0, 255], "pixel {}", index);
     }
 }
@@ -3700,14 +3691,8 @@ fn metal4_blend_pipeline_composites_fragment_on_color_attachment() {
         .wait()
         .unwrap();
 
-    for (index, pixel) in readback
-        .read(0, 64)
-        .unwrap()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .enumerate()
-    {
+    let pixels = readback.read(0, 64).unwrap();
+    for (index, pixel) in byte_chunks::<4>(&pixels).enumerate() {
         for (actual, expected) in pixel.iter().zip([128_u8, 0, 128, 255]) {
             assert!(actual.abs_diff(expected) <= 1, "pixel {index}: {pixel:?}");
         }
@@ -3831,14 +3816,8 @@ fn metal4_compute_texture_argument_table_readback() {
         .unwrap()
         .wait()
         .unwrap();
-    for (i, pixel) in readback
-        .read(0, 64)
-        .unwrap()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .enumerate()
-    {
+    let pixels = readback.read(0, 64).unwrap();
+    for (i, pixel) in byte_chunks::<4>(&pixels).enumerate() {
         let i = i as u8;
         assert_eq!(*pixel, [255 - i * 10, 255 - i * 5, 255 - i * 3, 255]);
     }

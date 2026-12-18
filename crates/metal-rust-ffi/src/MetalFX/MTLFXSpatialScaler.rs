@@ -383,12 +383,12 @@ impl SpatialScaler {
         color: Option<&Texture>,
         output: Option<&Texture>,
     ) -> Result<(), Error> {
-        if let Some(texture) = output
-            && texture.storage_mode() != StorageMode::Private
-        {
-            return Err(Error::invalid_argument(
-                "MetalFX output texture must use private storage",
-            ));
+        if let Some(texture) = output {
+            if texture.storage_mode() != StorageMode::Private {
+                return Err(Error::invalid_argument(
+                    "MetalFX output texture must use private storage",
+                ));
+            }
         }
         self.inner
             .setColorTexture(color.map(|texture| &*texture.inner));
