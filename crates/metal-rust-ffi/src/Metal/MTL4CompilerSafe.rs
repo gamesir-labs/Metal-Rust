@@ -2,13 +2,16 @@
 
 use crate::foundation::{Error, metal_error};
 use crate::metal::generated_object_types::{metal, metal4};
-use crate::metal::{ComputePipelineState, Library, RenderPipelineState};
+use crate::metal::{ClearColor, ComputePipelineState, Library, RenderPipelineState, Texture};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
 use objc2::{msg_send, sel};
 use objc2_foundation::{NSData, NSError, NSString, NSURL};
-use objc2_metal::{MTL4PipelineDataSetSerializer, MTLSamplePosition, MTLSize};
+use objc2_metal::{
+    MTL4PipelineDataSetSerializer, MTLClearColor, MTLLoadAction, MTLSamplePosition, MTLSize,
+    MTLStoreAction,
+};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -1200,6 +1203,97 @@ impl metal4::StitchedFunctionDescriptor {
 }
 
 impl metal4::RenderPassDescriptor {
+    /// Clears a multisample color attachment and resolves it into a single-sample texture.
+    /// The multisample contents are not stored after the pass.
+    pub fn set_color_attachment_with_resolve(
+        &self,
+        index: usize,
+        texture: &Texture,
+        resolve_texture: &Texture,
+        clear_color: ClearColor,
+    ) -> Result<(), Error> {
+        if index >= 8 {
+            return Err(Error::invalid_argument(
+                "Metal supports color attachment indices 0 through 7",
+            ));
+        }
+        if ![
+            clear_color.red,
+            clear_color.green,
+            clear_color.blue,
+            clear_color.alpha,
+        ]
+        .into_iter()
+        .all(f64::is_finite)
+        {
+            return Err(Error::invalid_argument(
+                "clear color components must be finite",
+            ));
+        }
+        if texture.layout().3 <= 1 || resolve_texture.layout().3 != 1 {
+            return Err(Error::invalid_argument(
+                "MSAA resolve requires a multisample source and single-sample target",
+            ));
+        }
+        if texture.pixel_format() != resolve_texture.pixel_format()
+            || texture.width() != resolve_texture.width()
+            || texture.height() != resolve_texture.height()
+        {
+            return Err(Error::invalid_argument(
+                "MSAA resolve source and target formats and dimensions must match",
+            ));
+        }
+        let descriptor = self.as_inner();
+        if !descriptor.responds_to(sel!(colorAttachments)) {
+            return Err(Error::unsupported(
+                "MTL4RenderPassDescriptor color attachments are unavailable",
+            ));
+        }
+        // SAFETY: The selector is present and returns an attachment array.
+        let attachments: Option<Retained<AnyObject>> =
+            unsafe { msg_send![descriptor, colorAttachments] };
+        let attachments = attachments.ok_or_else(|| {
+            Error::unsupported("MTL4RenderPassDescriptor returned no color attachment array")
+        })?;
+        if !attachments.responds_to(sel!(objectAtIndexedSubscript:)) {
+            return Err(Error::unsupported(
+                "MTL4RenderPassDescriptor color attachment indexing is unavailable",
+            ));
+        }
+        // SAFETY: The selector is present and the index is within Metal's limit.
+        let attachment: Option<Retained<AnyObject>> =
+            unsafe { msg_send![&*attachments, objectAtIndexedSubscript: index] };
+        let attachment = attachment.ok_or_else(|| {
+            Error::unsupported("MTL4RenderPassDescriptor returned no color attachment at that index")
+        })?;
+        for (selector, operation) in [
+            (sel!(setTexture:), "MTL4 MSAA attachment texture"),
+            (sel!(setResolveTexture:), "MTL4 MSAA resolve texture"),
+            (sel!(setLoadAction:), "MTL4 MSAA load action"),
+            (sel!(setStoreAction:), "MTL4 MSAA store action"),
+            (sel!(setClearColor:), "MTL4 MSAA clear color"),
+        ] {
+            if !attachment.responds_to(selector) {
+                return Err(Error::unsupported(format!("{operation} is unavailable")));
+            }
+        }
+        // SAFETY: all selectors are checked, the attachment index is bounded,
+        // and the arguments match the Objective-C property ABIs.
+        unsafe {
+            let _: () = msg_send![&*attachment, setTexture: texture.as_any_object()];
+            let _: () = msg_send![&*attachment, setResolveTexture: resolve_texture.as_any_object()];
+            let _: () = msg_send![&*attachment, setLoadAction: MTLLoadAction::Clear];
+            let _: () = msg_send![&*attachment, setStoreAction: MTLStoreAction::MultisampleResolve];
+            let _: () = msg_send![&*attachment, setClearColor: MTLClearColor {
+                red: clear_color.red,
+                green: clear_color.green,
+                blue: clear_color.blue,
+                alpha: clear_color.alpha,
+            }];
+        }
+        Ok(())
+    }
+
     /// Returns up to `count` programmable sample positions as owned values.
     pub fn sample_positions_vec(
         &self,
